@@ -21,8 +21,8 @@ const ICONES = {
   preadmissao: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 11l2 2 4-4M9 17h6"/>',
   candidatos: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/><path d="m16 11 2 2 4-4"/>'
 };
-// logo do Safra RH: ramo de trigo branco no quadrado verde→azul
-function logo(tam = 28) { return `<svg class="logo-safra" width="${tam}" height="${tam}" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg-safra" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#16a34a"/><stop offset="1" stop-color="#1d4ed8"/></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#lg-safra)"/><g fill="#fff"><path d="M15.2 27h1.6V11h-1.6z"/><ellipse cx="16" cy="8.2" rx="1.9" ry="3.4"/><ellipse cx="12.6" cy="12.4" rx="1.8" ry="3.4" transform="rotate(-35 12.6 12.4)"/><ellipse cx="19.4" cy="12.4" rx="1.8" ry="3.4" transform="rotate(35 19.4 12.4)"/><ellipse cx="12.6" cy="17.6" rx="1.8" ry="3.4" transform="rotate(-35 12.6 17.6)"/><ellipse cx="19.4" cy="17.6" rx="1.8" ry="3.4" transform="rotate(35 19.4 17.6)"/><ellipse cx="12.8" cy="22.6" rx="1.7" ry="3.1" transform="rotate(-35 12.8 22.6)"/><ellipse cx="19.2" cy="22.6" rx="1.7" ry="3.1" transform="rotate(35 19.2 22.6)"/></g></svg>`; }
+// logo do Safra RH: alfinete de mapa com um broto dentro (onde está a gente da safra), no verde-limão do sistema
+function logo(tam = 28) { return `<svg class="logo-safra" width="${tam}" height="${tam}" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#b9ec4f"/><path fill="#121608" d="M16 27.6c-.5 0-8.2-7.3-8.2-13.9a8.2 8.2 0 0 1 16.4 0c0 6.600-7.700 13.900-8.200 13.900z"/><g fill="#b9ec4f"><rect x="15.35" y="12.4" width="1.3" height="6.6" rx=".65"/><path d="M16 15.700c-3 0-4.800-1.800-4.800-4.700 3 0 4.800 1.800 4.800 4.700z"/><path d="M16 13.600c0-2.900 1.800-4.700 4.800-4.700 0 2.900-1.800 4.700-4.800 4.700z"/></g></svg>`; }
 function icone(nome, tam = 18) {
   return `<svg width="${tam}" height="${tam}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[nome] || ''}</svg>`;
 }
@@ -286,7 +286,7 @@ const App = {
           <div class="rodape">
             <div class="rodape-quem">${UI.avatar(u, 34)}<div><div class="usuario-nome">${UI.esc(u.nome)}</div>
             <div class="usuario-perfil">${UI.esc(Store.PERFIS[u.perfil])}</div></div></div>
-            <div class="acoes">${this.nuvem() ? '<a href="#" id="link-foto">Minha foto</a>' : ''}<a href="#" id="link-senha">Minha senha</a><a href="#" id="link-sair">${icone('sair', 14)} Sair</a></div>
+            <div class="acoes">${this.nuvem() ? '<a href="#" id="link-foto">Minha foto</a>' : ''}<a href="#" id="link-senha">Minha senha</a><a href="#" id="link-tema">${document.documentElement.dataset.tema === 'escuro' ? 'Tema claro' : 'Tema escuro'}</a><a href="#" id="link-sair">${icone('sair', 14)} Sair</a></div>
             ${this.nuvem() ? `<div class="muted small" id="nuvem-status" style="margin-top:6px">${UI.esc(Nuvem.textoEstado())}</div>` : ''}
             <div class="muted small" style="margin-top:6px" title="Se o número não bater com a versão publicada, aperte Ctrl+F5">versão ${UI.esc(App.versao())}</div>
           </div>
@@ -334,6 +334,14 @@ const App = {
         </div>
       </div>`;
     document.getElementById('link-sair').addEventListener('click', e => { e.preventDefault(); this.sair(); });
+    // altura do topo numa variável: os painéis do mapa se encostam logo abaixo dele, mesmo quando os filtros quebram de linha
+    const topoEl = document.querySelector('.topo');
+    if (topoEl && window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--topo-h', topoEl.offsetHeight + 'px')).observe(topoEl);
+    document.getElementById('link-tema').addEventListener('click', e => {
+      e.preventDefault();
+      localStorage.setItem('maparh:tema', document.documentElement.dataset.tema === 'escuro' ? 'claro' : 'escuro');
+      location.reload();   // gráficos e mapa pegam as cores do tema ao desenhar
+    });
     document.getElementById('link-senha').addEventListener('click', e => { e.preventDefault(); this.modalSenha(); });
     const lf = document.getElementById('link-foto');
     if (lf) lf.addEventListener('click', e => {

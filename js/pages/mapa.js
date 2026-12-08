@@ -73,6 +73,7 @@ Paginas.mapa = {
             <summary><span>Fundo do mapa</span><small id="c-fundo-selo"></small></summary>
             <select id="c-fundo" aria-label="Fundo do mapa">
               <option value="claro">Claro (limpo)</option>
+              <option value="escuro">Escuro (limpo)</option>
               <option value="ruas">Ruas (OpenStreetMap)</option>
               <option value="satelite">Satélite</option>
             </select>
@@ -163,6 +164,10 @@ Paginas.mapa = {
         L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16, attribution: 'Fundo &copy; Esri, HERE, Garmin, OpenStreetMap' }),
         L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16, opacity: 0.85, pane: 'tilePane' })
       ]),
+      escuro: () => L.layerGroup([
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16, attribution: 'Fundo &copy; Esri, HERE, Garmin, OpenStreetMap' }),
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16, opacity: 0.9, pane: 'tilePane' })
+      ]),
       ruas: () => L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }),
       // satélite + nomes das cidades e divisas por cima (sem isso não dá para saber onde se está clicando)
       satelite: () => L.layerGroup([
@@ -171,16 +176,22 @@ Paginas.mapa = {
       ])
     };
     let fundoAtual = null;
-    function definirFundo(nome) {
+    function definirFundo(nome, lembrar = true) {
       if (!FUNDOS[nome]) nome = 'claro';
       if (fundoAtual) mapa.removeLayer(fundoAtual);
       fundoAtual = FUNDOS[nome]().addTo(mapa);
-      localStorage.setItem('maparh:mapa-fundo', nome);
+      if (lembrar) localStorage.setItem('maparh:mapa-fundo', nome);
+      mapa.getContainer().dataset.fundo = nome;   // o tema escuro escurece o satélite pelo CSS
       el.querySelector('#c-fundo').value = nome;
       if (typeof redesenharDivisas === 'function') redesenharDivisas();
     }
     let redesenharDivisas = null;
-    definirFundo(localStorage.getItem('maparh:mapa-fundo') || 'claro');
+    // no tema escuro o mapa abre em satélite (até a pessoa escolher outro fundo); no claro, o "limpo" de sempre
+    const temaEscuro = document.documentElement.dataset.tema === 'escuro';
+    const fundoSalvo = localStorage.getItem('maparh:mapa-fundo');
+    if (temaEscuro && (!fundoSalvo || fundoSalvo === 'claro')) definirFundo('satelite', false);
+    else if (!temaEscuro && fundoSalvo === 'escuro') definirFundo('claro', false);
+    else definirFundo(fundoSalvo || 'claro', false);
     el.querySelector('#c-fundo').addEventListener('change', e => definirFundo(e.target.value));
     mapa.zoomControl.setPosition('bottomright');
     L.control.scale({ imperial: false, position: 'bottomright' }).addTo(mapa);
@@ -245,6 +256,9 @@ Paginas.mapa = {
     // Com muitas contratações, desenhar todas as linhas vira um emaranhado: por padrão elas só aparecem
     // ao clicar em uma cidade (modo "selecionada"). O usuário pode trocar para "todas" ou "nenhuma".
     const LIMITE_LINHAS = 120;
+    // sobre fundo escuro a cor do projeto some: clareia a linha (mistura com branco)
+    const clarear = (hex, q) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return hex; const n = parseInt(m[1], 16);
+      return '#' + [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.round(v + (255 - v) * q).toString(16).padStart(2, '0')).join(''); };
     const todasLinhas = [];
     const linhasPorChave = new Map(); // 'A:<cidadeId>' | 'H:<uf>' | 'O:<cidadeId>' -> [polyline]
     const registrarLinha = (chave, linha) => { if (!linhasPorChave.has(chave)) linhasPorChave.set(chave, []); linhasPorChave.get(chave).push(linha); };
@@ -253,10 +267,10 @@ Paginas.mapa = {
       const destino = f.atuacaoMovel ? porHub.get(f.uf) : f.cidadeAtuacao;
       if (!f.atuacaoMovel && f.cidadeAtuacao.id === f.cidadeOrigem.id) continue;
       const infoCor = f.cidadeAtuacao ? corDe(f.cidadeAtuacao.id) : null;
-      const corLinha = f.projeto.cor || COR_ATUACAO;
+      const corLinha = temaEscuro ? clarear(f.projeto.cor || COR_ATUACAO, 0.5) : (f.projeto.cor || COR_ATUACAO);
       const rotuloDistrito = infoCor ? ` (${UI.esc(infoCor.distrito.nome)}${infoCor.micro ? ' · ' + UI.esc(infoCor.micro.nome) : ''})` : '';
       const linha = L.polyline(curva(destino, f.cidadeOrigem), {
-        color: corLinha, weight: 1.5 + Math.log2(f.total + 1) * 1.2, opacity: 0.65, dashArray: f.atuacaoMovel ? '6 6' : null,
+        color: corLinha, weight: 1.5 + Math.log2(f.total + 1) * 1.2, opacity: temaEscuro ? 0.9 : 0.65, dashArray: f.atuacaoMovel ? '6 6' : null,
         renderer: rendLinhas, bubblingMouseEvents: false
       }).bindTooltip(`<b>${UI.esc(f.projeto.nome)}</b><br>Vêm de <b>${UI.esc(f.cidadeOrigem.nome)}/${f.cidadeOrigem.uf}</b> ➜ ${f.base && f.base === f.total ? 'base de contratação em' : 'trabalham em'} <b>${UI.esc(Analise.rotuloAtuacao(f))}</b>${rotuloDistrito}${f.base && f.base < f.total ? ` · ${f.base} com base de contratação aqui` : ''}<br>${f.total} contratação(ões) · ${f.local} local · ${f.movel} móvel${f.dist != null ? ' · ' + UI.fmtKm(f.dist) : ''}<br><span class="muted small">clique na linha para ver o trajeto</span>`, { sticky: true });
       linha._fluxo = f; linha._destino = destino;
@@ -1457,7 +1471,8 @@ Paginas.mapa = {
       const ligada = cx.checked && mapa.getZoom() >= ZOOM_MIN_DIVISAS;
       if (!ligada) { if (mapa.hasLayer(camadaDivisas)) mapa.removeLayer(camadaDivisas); return; }
       if (!mapa.hasLayer(camadaDivisas)) camadaDivisas.addTo(mapa);
-      const satelite = el.querySelector('#c-fundo').value === 'satelite';
+      const satelite = /satelite|escuro/.test(el.querySelector('#c-fundo').value);
+      const discreta = temaEscuro && satelite;   // no escuro as divisas ficam de fundo, sem brigar com as regiões
       const naTela = ufsNaTela();
       // estados que saíram da tela: tira as divisas deles (antes só acumulavam e pesavam o mapa)
       for (const [uf, camada] of divisasPorUF) {
@@ -1473,7 +1488,7 @@ Paginas.mapa = {
           if (!ativo) return;
           if (!divisasPorUF.has(uf) || divisasPorUF.get(uf)) continue; // saiu da tela (ou foi redesenhada) enquanto carregava
           const camada = L.geoJSON({ type: 'FeatureCollection', features: [...d.features.values()] }, { renderer: rendDivisas, pane: 'divisas', interactive: false,
-            style: { color: satelite ? '#ffffff' : '#475569', weight: satelite ? 0.8 : 0.6, opacity: satelite ? 0.6 : 0.5, fill: false } });
+            style: { color: satelite ? '#ffffff' : '#475569', weight: discreta ? 0.5 : satelite ? 0.8 : 0.6, opacity: discreta ? 0.28 : satelite ? 0.6 : 0.5, fill: false } });
           divisasPorUF.set(uf, camada);
           camadaDivisas.addLayer(camada);
         } catch (e) { divisasPorUF.delete(uf); console.warn('Divisas indisponíveis', uf, e); }

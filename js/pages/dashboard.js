@@ -452,8 +452,8 @@ Paginas.dashboard = {
         if (rit.precisa > 0) ds.push({ label: 'Precisa admitir por semana', data: semG.map(() => Math.ceil(rit.precisa * 10) / 10), type: 'line', borderColor: '#b45309', backgroundColor: 'rgba(0,0,0,0)', borderDash: [6, 4], borderWidth: 2, pointRadius: 0, pointHitRadius: 8, order: 1 });
         Paginas.dashboard._gSem = new Chart(cvSem, { type: 'bar',
           data: { labels: semG.map(s2 => s2.atual ? 'esta semana' : RH.fmtDia(s2.ini)), datasets: ds },
-          options: { responsive: true, maintainAspectRatio: false, animation: false, color: '#475569', interaction: { mode: 'index', intersect: false },
-            scales: { x: { grid: { display: false }, ticks: { color: '#475569' } }, y: { beginAtZero: true, ticks: { precision: 0, color: '#475569' } } },
+          options: { responsive: true, maintainAspectRatio: false, animation: false, color: UI.corTema('--texto-2', '#475569'), interaction: { mode: 'index', intersect: false },
+            scales: { x: { grid: { display: false }, ticks: { color: UI.corTema('--texto-2', '#475569') } }, y: { beginAtZero: true, ticks: { precision: 0, color: UI.corTema('--texto-2', '#475569') } } },
             plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, color: '#475569' } },
               tooltip: { callbacks: { title: it => { const s2 = semG[it[0].dataIndex]; return `${RH.fmtDia(s2.ini)} a ${RH.fmtDia(s2.fim)}`; },
                 afterBody: it => { const s2 = semG[it[0].dataIndex]; return s2.admitidos ? [`${s2.admLocal} local · ${s2.admMovel} móvel`] : []; } } } } } });
@@ -658,7 +658,19 @@ Paginas.dashboard = {
       el.querySelectorAll('.grafico-wrap').forEach(g => g.innerHTML = '<div class="vazio">Gráficos indisponíveis sem conexão com a internet.</div>');
     } else {
       Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
-      Chart.defaults.color = '#475569';
+      Chart.defaults.color = UI.corTema('--texto-2', '#475569');
+      Chart.defaults.borderColor = UI.corTema('--borda', 'rgba(0,0,0,0.1)');
+      if (document.documentElement.dataset.tema === 'escuro') {
+        Chart.defaults.borderColor = 'rgba(255,255,255,0.07)'; Chart.defaults.elements.bar.borderRadius = 6;
+        Chart.defaults.elements.arc.borderColor = '#1a1c1b';
+        // as cores dos gráficos foram escolhidas para fundo branco; no escuro entram os tons do tema (mesmo significado)
+        if (!Chart.__temaEscuro) {
+          Chart.__temaEscuro = true;
+          const TROCA = { '#16a34a': '#3ecf7c', '#ea580c': '#ff8a4c', '#1d4ed8': '#7aa7ff', '#7c3aed': '#b99cff', '#93c5fd': '#5c7fb5', '#2563eb': '#7aa7ff', '#dc2626': '#f4635b' };
+          const troca = c => typeof c === 'string' ? (TROCA[c.toLowerCase()] || c) : Array.isArray(c) ? c.map(troca) : c;
+          Chart.register({ id: 'tema-escuro', beforeUpdate(chart) { for (const ds of chart.data.datasets) { ds.backgroundColor = troca(ds.backgroundColor); ds.borderColor = troca(ds.borderColor); if (ds.pointBackgroundColor) ds.pointBackgroundColor = troca(ds.pointBackgroundColor); } } });
+        }
+      }
       Chart.defaults.animation = false;   // redesenhar com dado novo não pode "piscar" os gráficos
       const empilhado = (horizontal) => ({ indexAxis: horizontal ? 'y' : 'x', responsive: true, maintainAspectRatio: false,
         scales: { x: { stacked: true, ticks: { precision: 0 } }, y: { stacked: true, ticks: { precision: 0 } } }, plugins: { legend: { position: 'bottom' } } });

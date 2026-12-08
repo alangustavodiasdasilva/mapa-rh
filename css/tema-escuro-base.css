@@ -1,0 +1,19 @@
+/* Tema escuro — variáveis. Entra no começo do tema-escuro.css gerado. */
+html[data-tema="escuro"] {
+  color-scheme: dark;
+  --bg: #131415; --card: #1e1f21; --superficie: #242528; --superficie-2: #2a2b2e;
+  --texto: #f1f2f3; --texto-2: #c6c9ce; --muted: #979ba3; --borda: #2f3135; --borda-forte: #45484d;
+  /* destaque verde-limão (teste de 08/12). Azul anterior: #5b93ff #7ba8ff #a9c6ff #1c2d50 #18223a · forte #2f6bef #4a80f5 · sobre #fff */
+  --primaria: #b9ec4f; --primaria-hover: #c9f272; --primaria-escura: #d3f58e; --primaria-clara: #2a3513; --primaria-suave: #1d2410; --sobre-primaria: #121608;
+  --verde: #3ecf7c; --verde-clara: #163a27; --verde-suave: #13271c;
+  --local: #3ecf7c; --local-clara: #163a27; --movel: #ff8a4c; --movel-clara: #45260f;
+  --perigo: #f4635b; --perigo-escuro: #ff9a92; --perigo-clara: #441a1a; --aviso: #f0a53a; --aviso-clara: #40300f; --sucesso: #3ecf7c;
+  --sidebar: #0b0c0d; --sidebar-2: #0f1011; --sidebar-texto: #b3b7be;
+  /* tons cheios: fundo de botão/etiqueta com letra branca */
+  --primaria-forte: #b9ec4f; --primaria-forte-2: #c9f272;
+  --verde-forte: #1f9d57; --perigo-forte: #d8433c; --perigo-forte-2: #e2564f; --aviso-forte: #b9770e; --movel-forte: #d9601c;
+  --sombra: 0 1px 2px rgba(0, 0, 0, .35);
+  --sombra-2: 0 6px 16px rgba(0, 0, 0, .45);
+  --sombra-3: 0 22px 60px rgba(0, 0, 0, .65), 0 4px 12px rgba(0, 0, 0, .4);
+  --foco: 0 0 0 3px rgba(185, 236, 79, .3);
+}

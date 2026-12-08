@@ -6,6 +6,10 @@ const UI = (() => {
   function esc(s) {
     return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
+  // cor de uma variável do tema atual (para gráficos e mapa, que não leem CSS)
+  function corTema(nome, padrao) {
+    return getComputedStyle(document.documentElement).getPropertyValue(nome).trim() || padrao;
+  }
   function fmtNum(n) { return new Intl.NumberFormat('pt-BR').format(Number(n) || 0); }
   function fmtPct(n, casas = 1) {
     if (n == null || isNaN(n)) return '—';
@@ -453,7 +457,7 @@ const UI = (() => {
     return out.sort((a, b) => b.igual - a.igual);
   }
 
-  return { esc, fmtNum, fmtPct, fmtKm, fmtDataHora, fmtData, rotuloTipo, badgeTipo, debounce, toast, modal, confirmar, linksBuscaCandidatos, modalBuscaCandidatos,
+  return { esc, corTema, fmtNum, fmtPct, fmtKm, fmtDataHora, fmtData, rotuloTipo, badgeTipo, debounce, toast, modal, confirmar, linksBuscaCandidatos, modalBuscaCandidatos,
     autocompleteCidade, sugestoes, avatar, abrirMenu, fecharMenus, reduzirImagem, csvSerializar, baixarArquivo, baixarCSV, csvParse, lerArquivo, tabela, opcoesUF,
     estadoVazio, dicaNovato, ligarDicas, copiarTexto, nomesParecidos };
 })();
