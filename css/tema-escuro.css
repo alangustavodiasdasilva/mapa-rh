@@ -706,7 +706,8 @@ html[data-tema="escuro"] body { background:
 
 /* cartões */
 html[data-tema="escuro"] .card { background: linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, .028)); border: 1px solid var(--vidro-borda); border-radius: var(--raio);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, .25); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
+/* sem backdrop-filter no cartão: ele vira "base" dos menus flutuantes (position:fixed) e o menu "Mais" abria fora da tela */
 html[data-tema="escuro"] .kpi { padding: 16px 18px; }
 html[data-tema="escuro"] .kpi .rotulo { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 500; }
 html[data-tema="escuro"] .kpi .valor { font-size: 34px; font-weight: 500; letter-spacing: -.02em; margin-top: 6px; }
