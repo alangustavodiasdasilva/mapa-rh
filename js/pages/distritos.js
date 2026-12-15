@@ -1,5 +1,5 @@
 // Distritos e microrregiões: cadastro da estrutura regional que pinta o mapa.
-//   distrito (ex.: Lagoa Vermelha) -> microrregiões (ex.: Casca, Nova Prata…) -> cidade polo + cidades atendidas
+//   distrito (ex.: Distrito Sul) -> microrregiões (ex.: Pelotas, Camaquã…) -> cidade polo + cidades atendidas
 // Cada cidade pertence a uma única microrregião. As cores aparecem no mapa sobre os limites dos municípios.
 Paginas.distritos = {
   titulo: 'Distritos e microrregiões',
@@ -51,7 +51,7 @@ Paginas.distritos = {
     }
 
     el.innerHTML = `
-      ${UI.dicaNovato('distritos', 'Monte assim: <b>1.</b> crie o distrito (ex.: Lagoa Vermelha) → <b>2.</b> adicione as microrregiões, cada uma com a <b>cidade polo</b> e as cidades atendidas. Tem tudo numa planilha? Use <b>Importar planilha</b>. Cada cidade fica em uma microrregião só — o sistema avisa se já estiver em outra.')}
+      ${UI.dicaNovato('distritos', 'Monte assim: <b>1.</b> crie o distrito (ex.: Distrito Sul) → <b>2.</b> adicione as microrregiões, cada uma com a <b>cidade polo</b> e as cidades atendidas. Tem tudo numa planilha? Use <b>Importar planilha</b>. Cada cidade fica em uma microrregião só — o sistema avisa se já estiver em outra.')}
       <div class="dist-topo">
         <p class="muted">Um <b>distrito</b> reúne <b>microrregiões</b>; cada microrregião tem uma <b>cidade polo</b> (sede) e as cidades atendidas.
           Cada cidade pertence a uma única microrregião. As cores aparecem no <a href="#/mapa">mapa</a>, pintando os limites dos municípios.</p>
@@ -103,7 +103,7 @@ Paginas.distritos = {
         cont.innerHTML = `
           <div class="card vazio" style="padding:36px 18px">
             <h3 style="margin-bottom:8px">Nenhum distrito cadastrado</h3>
-            <p class="muted small">Crie o distrito (ex.: <b>Lagoa Vermelha</b>) e adicione suas microrregiões com a cidade polo e as cidades atendidas.
+            <p class="muted small">Crie o distrito (ex.: <b>Distrito Sul</b>) e adicione suas microrregiões com a cidade polo e as cidades atendidas.
               Se já tem a estrutura em planilha, importe tudo de uma vez.</p>
             ${podeEditar ? `<div class="linha" style="justify-content:center;margin-top:14px">
               <button class="btn btn-primario" id="vazio-novo">+ Criar o primeiro distrito</button>
@@ -267,7 +267,7 @@ Paginas.distritos = {
       const corIni = d ? d.cor : Store.corSugeridaDistrito();
       const corpo = document.createElement('div');
       corpo.innerHTML = `
-        <label>Nome do distrito<input id="d-nome" value="${UI.esc(d ? d.nome : '')}" placeholder="Ex.: Lagoa Vermelha"></label>
+        <label>Nome do distrito<input id="d-nome" value="${UI.esc(d ? d.nome : '')}" placeholder="Ex.: Distrito Sul"></label>
         <div id="d-nome-aviso" class="ajuda-inline" style="margin:-6px 0 10px"></div>
         <div class="form-linha">
           <label>Estado (UF) das cidades<select id="d-uf">${UI.opcoesUF(d ? d.uf : ufPadrao())}</select>
@@ -647,7 +647,7 @@ Paginas.distritos = {
               ${distritos.map(d => `<option value="${d.id}">${UI.esc(d.nome)}${d.uf ? ' (' + d.uf + ')' : ''}</option>`).join('')}
               <option value="__novo__" ${distritos.length ? '' : 'selected'}>Criar novo distrito…</option>
               <option value="__coluna__">Usar a coluna DISTRITO da planilha</option></select></label>
-            <label id="imp-novo-wrap" ${distritos.length ? 'hidden' : ''}>Nome do novo distrito<input id="imp-novo-nome" placeholder="Ex.: Lagoa Vermelha"></label>
+            <label id="imp-novo-wrap" ${distritos.length ? 'hidden' : ''}>Nome do novo distrito<input id="imp-novo-nome" placeholder="Ex.: Distrito Sul"></label>
             <label>Estado (UF) das cidades<select id="imp-uf">${UI.opcoesUF(distritos[0] && distritos[0].uf ? distritos[0].uf : ufPadrao(), false)}</select></label>
             <label class="check"><input type="checkbox" id="imp-mover" checked> Transferir cidades que já estejam em outra microrregião</label>
             <button class="btn btn-primario" id="imp-analisar">Analisar linhas</button>

@@ -143,7 +143,7 @@ PRIMEIROS PASSOS
 
 DISTRITOS E MICRORREGIÕES (menu Distritos)
 ------------------------------------------
-- DISTRITO = uma regional (ex.: "Lagoa Vermelha"), com o estado (UF) das cidades.
+- DISTRITO = uma regional (ex.: "Distrito Sul"), com o estado (UF) das cidades.
 - MICRORREGIÃO = um grupo de cidades dentro do distrito, com uma CIDADE POLO (sede)
   e as cidades atendidas. Cada cidade pertence a UMA única microrregião; se você
   incluir uma cidade que já está em outra, o sistema avisa e pergunta se deve mover.
@@ -153,9 +153,9 @@ DISTRITOS E MICRORREGIÕES (menu Distritos)
   municípios (malha do IBGE) são pintados com o tom da microrregião (a cidade polo
   tem o mesmo tom; só recebe um ponto e o nome da microrregião). A malha de cada
   estado é baixada uma única vez e fica guardada no navegador.
-- O distrito "Lagoa Vermelha" (7 microrregiões, 32 cidades) já vem montado
-  (arquivo data/distritos_seed.js). Ele é criado/completado na primeira abertura
-  e depois pode ser editado normalmente.
+- O sistema começa sem distritos. Para ver um exemplo, use "Carregar dados de
+  exemplo" no Início (base vazia): cria dois distritos FICTÍCIOS (data/exemplo.js),
+  que podem ser editados ou excluídos.
 - Cadastro rápido: "+ Novo distrito" -> "+ Microrregião": escolha a cidade polo,
   cole a lista de cidades (uma por linha) e salve. Nomes que não forem encontrados
   ficam listados para conferir, buscar na internet ou baixar a lista do IBGE na hora.
@@ -163,14 +163,14 @@ DISTRITOS E MICRORREGIÕES (menu Distritos)
   microrregião na primeira linha e as cidades nas linhas seguintes (separe as
   microrregiões com uma linha em branco ou escreva o nome em MAIÚSCULAS):
 
-      DAVID CANABARRO
-      David Canabarro
-      Caseiros
-      Ciríaco
+      PELOTAS
+      Pelotas
+      Capão do Leão
+      Morro Redondo
 
-      NOVA PRATA
-      Nova Prata
-      Guaporé
+      CAMAQUÃ
+      Camaquã
+      Cristal
 
   ou uma planilha com as colunas MICRORREGIÃO | CIDADE (opcionais: POLO com
   "sim"/"x" e DISTRITO para vários distritos de uma vez). A cidade com o nome da
@@ -190,8 +190,8 @@ MAPAS PDRs (menu Mapas PDRs)
   KML". Se o arquivo vier só com o link (é o que acontece com a opção marcada),
   o sistema mostra um botão "Baixar o KML completo" e você escolhe o arquivo
   baixado em seguida.
-- O sistema já vem com o mapa de exemplo "Ct- Distrito Lagoa Vermelha 2026"; ele
-  pode ser excluído e não volta sozinho.
+- "Carregar dados de exemplo" (Início, base vazia) traz um mapa de unidades
+  FICTÍCIAS. Os dados de verdade ficam só no banco, nunca neste repositório.
 
 PERFIS DE ACESSO (menu Controle de acesso)
 ------------------------------------------

@@ -942,7 +942,7 @@ Paginas.vagas = {
         return l.length ? l.map(a => { const u = Store.usuarioPorLogin(a.por); return `<div class="fi-nota">${UI.avatar(u || { nome: a.nome || a.por || '?' }, 28)}<div><div class="fi-nota-cab"><b>${UI.esc(a.nome || a.por || '—')}</b> <span class="muted">${UI.fmtDataHora(a.em)}</span></div><div class="fi-nota-txt">${UI.esc(a.texto)}</div></div></div>`; }).join('')
           : '<div class="muted small">Nenhuma observação ainda.</div>'; };
       const m = UI.modal({ titulo: `Observações: ${v.titulo}${ondeTexto(v) ? ' — ' + ondeTexto(v) : ''}`, largura: '620px',
-        corpo: `${pode ? '<div class="fi-anotar" style="margin-bottom:12px"><textarea id="vo-txt" rows="2" placeholder="Ex.: a rádio de Sarandi só divulga na segunda; o gestor pediu prioridade para quem tem CNH"></textarea><button type="button" class="btn btn-primario" id="vo-add">Anotar</button></div>' : ''}<div id="vo-lista" class="fi-hist">${lista()}</div>`,
+        corpo: `${pode ? '<div class="fi-anotar" style="margin-bottom:12px"><textarea id="vo-txt" rows="2" placeholder="Ex.: a rádio da cidade só divulga na segunda; o gestor pediu prioridade para quem tem CNH"></textarea><button type="button" class="btn btn-primario" id="vo-add">Anotar</button></div>' : ''}<div id="vo-lista" class="fi-hist">${lista()}</div>`,
         botoes: [{ texto: 'Fechar' }] });
       const add = m.corpo.querySelector('#vo-add');
       if (add) add.addEventListener('click', async () => {

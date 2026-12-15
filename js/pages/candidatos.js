@@ -349,7 +349,7 @@ Paginas.candidatos = {
     // editor dos modelos do próprio RH
     function editarMensagens() {
       const mods = meusModelos(), exemplo = { pessoa: { nome: 'MARIA DA SILVA', telefone: '' }, cargo: 'AUDITOR', etapa: 'entrevista', situacao: 'em_andamento', documentos: {},
-        entrevista: { data: RH.hoje(), hora: '09:00', local: 'escritório de Lagoa Vermelha' }, distrito_id: (distritosProjeto()[0] || {}).id, chegada_data: RH.hoje(), chegada_hora: '07:00' };
+        entrevista: { data: RH.hoje(), hora: '09:00', local: 'escritório da base' }, distrito_id: (distritosProjeto()[0] || {}).id, chegada_data: RH.hoje(), chegada_hora: '07:00' };
       let atual = 'triagem';
       const m = UI.modal({ titulo: 'Minhas mensagens do WhatsApp', largura: '720px',
         corpo: `<p class="muted" style="margin-top:0">Textos que você manda para os candidatos. Os marcadores entre chaves são trocados pelos dados de cada pessoa; uma linha com marcador vazio (ex.: sem local) não aparece.</p>
@@ -1264,7 +1264,7 @@ Paginas.candidatos = {
             <label>Data<input id="ag-data" type="date" min="${RH.hoje()}" value="${faltou ? '' : UI.esc(e.data || '')}"></label>
             <label>Horário<input id="ag-hora" type="time" value="${faltou ? '' : UI.esc(e.hora || '')}"></label>
             <label>Formato<select id="ag-formato">${opcoes(FORMATOS, e.formato || 'presencial')}</select></label>
-            <label>Local ou link<input id="ag-local" value="${UI.esc(e.local || '')}" placeholder="Ex.: escritório de Lagoa Vermelha; link do Meet"></label>
+            <label>Local ou link<input id="ag-local" value="${UI.esc(e.local || '')}" placeholder="Ex.: escritório da base; link do Meet"></label>
             <div id="ag-conf" style="grid-column:1/-1"></div>
             <label style="grid-column:1/-1">Mensagem para a pessoa<textarea id="ag-msg" rows="3"></textarea></label>
           </div>`,
@@ -1789,7 +1789,7 @@ Paginas.candidatos = {
             <label id="f-aso-local-w">Local/clínica<input id="f-aso-local" value="${v(p && p.aso_local)}" placeholder="Ex.: Clínica São Lucas, Passo Fundo"></label>
             <label>Treinamento<select id="f-tre">${opcoes(TRE, p ? p.treinamento : 'pendente')}</select></label>
             <label id="f-tre-data-w">Data do treinamento<input id="f-tre-data" type="date" value="${v(p && p.treinamento_data)}"></label>
-            <label id="f-tre-local-w">Local do treinamento<input id="f-tre-local" value="${v(p && p.treinamento_local)}" placeholder="Ex.: escritório de Lagoa Vermelha"></label>
+            <label id="f-tre-local-w">Local do treinamento<input id="f-tre-local" value="${v(p && p.treinamento_local)}" placeholder="Ex.: escritório da base"></label>
             <label>Data de chegada<input id="f-chegada" type="date" value="${v(p && p.chegada_data)}"></label>
             <label>Horário previsto<input id="f-hora" type="time" value="${p && p.chegada_hora ? p.chegada_hora.slice(0, 5) : ''}"></label>
             <label>Grupo do WhatsApp<input id="f-grupo" value="${v(p && p.grupo_whatsapp)}"></label>

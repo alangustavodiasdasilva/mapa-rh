@@ -410,10 +410,15 @@ Paginas.relatorios = {
       }
       const dados = rel.gerar(regs);
       cont.innerHTML = `
-        <div class="cabecalho-impressao"><h2>Safra RH — ${UI.esc(rel.nome)}</h2><div class="muted">${UI.esc(App.descricaoFiltro())} · gerado em ${UI.fmtDataHora(new Date().toISOString())}</div></div>
+        <div class="cabecalho-impressao rel-pdf-cab">
+          <div class="rel-pdf-marca">${typeof logo === 'function' ? logo(34) : ''}<div><b>Safra RH</b><span>Vagas, seleção e contratações da safra</span></div></div>
+          <div class="rel-pdf-meta">Gerado em <b>${UI.fmtDataHora(new Date().toISOString())}</b><br>por ${UI.esc((App.usuario && App.usuario.nome) || '')}</div>
+          <h1>${UI.esc(rel.nome)}</h1>
+          <p class="rel-pdf-filtro"><b>${dados.total || UI.fmtNum(regs.length) + ' contratação(ões)'}</b>${UI.esc(App.descricaoFiltro())}${dados.nota ? ' · ' + UI.esc(dados.nota) : ''}</p>
+        </div>
         <div class="card-titulo nao-imprimir">
           <div><h2 style="margin:0">${UI.esc(rel.nome)}</h2><div class="muted small">${UI.esc(App.descricaoFiltro())} · ${dados.total || UI.fmtNum(regs.length) + ' contratação(ões)'}${dados.nota ? ' · ' + UI.esc(dados.nota) : ''}</div></div>
-          <div class="linha"><button class="btn btn-pequeno btn-primario" id="rel-xlsx" title="Planilha do Excel, com título, filtro e colunas no tamanho certo">Planilha (Excel)</button><button class="btn btn-pequeno" id="rel-csv" title="Arquivo de texto separado por ponto e vírgula">CSV</button><button class="btn btn-pequeno" id="rel-imprimir">Imprimir / PDF</button></div>
+          <div class="linha"><button class="btn btn-pequeno btn-primario" id="rel-xlsx" title="Planilha do Excel, com título, filtro e colunas no tamanho certo">Planilha (Excel)</button><button class="btn btn-pequeno" id="rel-csv" title="Arquivo de texto separado por ponto e vírgula">CSV</button><button class="btn btn-pequeno" id="rel-imprimir" title="Abre a janela de impressão já com a folha montada: em Destino, escolha Salvar como PDF">Baixar PDF</button></div>
         </div>
         ${dados.resumo || ''}
         ${UI.tabela({ colunas: dados.colunas, linhas: dados.linhas, vazio: rel.id === 'vagas' ? 'Nenhuma vaga aprovada para o filtro atual. Vagas aguardando aprovação ou canceladas não entram neste relatório.' : 'Nenhum dado para o filtro atual.' })}${dados.extra || ''}`;
@@ -426,7 +431,15 @@ Paginas.relatorios = {
         baixarPlanilha(`relatorio-${rel.id}-${RH.hoje()}`, rel.nome, dados.cabecalhoCsv, dados.linhas.map(dados.csv));
         Store.auditar('relatorio.exportar', rel.nome + ' (planilha)', App.usuario);
       });
-      cont.querySelector('#rel-imprimir').addEventListener('click', () => window.print());
+      // relatório com muitas colunas sai deitado; o nome do arquivo vem do título da página na hora de salvar
+      cont.classList.toggle('rel-larga', (dados.colunas || []).length > 7);
+      cont.querySelector('#rel-imprimir').addEventListener('click', () => {
+        const titulo = document.title;
+        document.title = `Relatório - ${rel.nome} - ${RH.fmtDataBR ? RH.fmtDataBR(RH.hoje()).replace(/\//g, '-') : RH.hoje()}`;
+        window.addEventListener('afterprint', () => { document.title = titulo; }, { once: true });
+        window.print();
+        Store.auditar('relatorio.exportar', rel.nome + ' (PDF)', App.usuario);
+      });
     }
     renderRelatorio();
   }

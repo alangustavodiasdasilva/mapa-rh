@@ -152,36 +152,11 @@ const Store = (() => {
     }
     if (!Array.isArray(dados.mapasPdr)) { dados.mapasPdr = []; mudou = true; }
     for (const m of dados.mapasPdr) if (!corValida(m.cor)) { m.cor = corSugeridaMapaPdr(); mudou = true; }
-    // Carrega uma única vez o mapa de exemplo (Ct- Distrito Lagoa Vermelha 2026). Se o usuário excluir, não volta.
-    if (dados.mapasPdr.length && !dados.seedPdrCarregado) { dados.seedPdrCarregado = true; mudou = true; }
-    if (!dados.mapasPdr.length && !dados.seedPdrCarregado && window.MAPA_PDR_SEED) {
-      dados.mapasPdr.push({
-        id: uid(),
-        nome: window.MAPA_PDR_SEED.nome || 'Ct- Distrito Lagoa Vermelha 2026',
-        criadoEm: agora(),
-        pontos: window.MAPA_PDR_SEED.pontos || []
-      });
-      dados.seedPdrCarregado = true;
-      mudou = true;
-    }
+    // (até a v155 um mapa de unidades e a estrutura de distritos entravam sozinhos aqui; saíram: o repositório é público
+    //  e só leva dados fictícios, que agora vêm pelo botão "Carregar dados de exemplo")
     // v4→v5: as microrregiões passam a receber tons da cor do distrito (do mais escuro ao mais claro)
     // v5→v6: escala de tons mais espaçada
     if (versaoAntiga < 6) { dados.distritos.forEach(d => { if (!corValida(d.cor)) d.cor = '#16a34a'; aplicarTons(d); }); mudou = true; }
-    // Estrutura inicial dos distritos (data/distritos_seed.js): cada distrito do seed é aplicado uma única vez, mesclando com o que já existir
-    if (window.DISTRITOS_SEED) {
-      if (!Array.isArray(dados.seedDistritosAplicados)) {
-        // versões antigas tinham só uma marca geral: considera aplicados os distritos do seed que já existem
-        dados.seedDistritosAplicados = dados.seedDistritosCarregado
-          ? window.DISTRITOS_SEED.filter(sd => dados.distritos.some(x => normalizar(x.nome) === normalizar(sd.nome))).map(sd => normalizar(sd.nome)) : [];
-        mudou = true;
-      }
-      const pendentes = window.DISTRITOS_SEED.filter(sd => !dados.seedDistritosAplicados.includes(normalizar(sd.nome)));
-      if (pendentes.length) {
-        aplicarSeedDistritos(pendentes);
-        pendentes.forEach(sd => dados.seedDistritosAplicados.push(normalizar(sd.nome)));
-        dados.seedDistritosCarregado = true; mudou = true;
-      }
-    }
     if (dados.versao !== VERSAO) { dados.versao = VERSAO; mudou = true; }
     if (mudou) salvar();
   }
@@ -765,8 +740,8 @@ const Store = (() => {
     auditar('distrito.importar', `Distrito ${d.nome}: ${res.microsCriadas} microrregião(ões) criada(s), ${res.microsAtualizadas} atualizada(s), ${res.cidades} cidade(s)`, autor);
     return res;
   }
-  // Cria/completa os distritos descritos em window.DISTRITOS_SEED (nome, uf, cor, micros: [{ nome, polo, cidades }])
-  function aplicarSeedDistritos(lista = window.DISTRITOS_SEED || []) {
+  // Cria/completa os distritos de uma lista (nome, uf, cor, micros: [{ nome, polo, cidades }]) — usada pelos dados de exemplo
+  function aplicarSeedDistritos(lista = []) {
     for (const sd of lista) {
       const uf = String(sd.uf || '').toUpperCase();
       let d = dados.distritos.find(x => normalizar(x.nome) === normalizar(sd.nome));
@@ -774,7 +749,7 @@ const Store = (() => {
         d = { id: uid(), criadoEm: agora(), nome: sd.nome, uf, cor: corValida(sd.cor) ? sd.cor : corSugeridaDistrito(), descricao: '', micros: [] };
         dados.distritos.push(d);
       } else {
-        if (d.nome === d.nome.toUpperCase()) d.nome = sd.nome; // "LAGOA VERMELHA" -> "Lagoa Vermelha"
+        if (d.nome === d.nome.toUpperCase()) d.nome = sd.nome; // "DISTRITO SUL" -> "Distrito Sul"
         if (!UFS[d.uf]) d.uf = uf;
       }
       const itens = [];
@@ -822,7 +797,7 @@ const Store = (() => {
   }
   // cidade que representa o distrito (polo da primeira microrregião com polo)
   function poloDoDistrito(d) {
-    // a microrregião com o mesmo nome do distrito (ex.: distrito Sarandi → micro Sarandi) é a referência; senão, a primeira
+    // a microrregião com o mesmo nome do distrito (ex.: distrito Pelotas → micro Pelotas) é a referência; senão, a primeira
     const nomeD = normalizar((d && d.nome) || '');
     const mesma = ((d && d.micros) || []).find(m => normalizar(m.nome || '') === nomeD);
     if (mesma) { const c = cidade(mesma.poloCidadeId) || cidade((mesma.cidadeIds || [])[0]); if (c) return c; }
@@ -1792,30 +1767,34 @@ const Store = (() => {
       distritos: dados.distritos.length, micros: dados.distritos.reduce((n, d) => n + (d.micros || []).length, 0), mapasPdr: (dados.mapasPdr || []).length,
       vagas: (dados.vagas || []).length, candidatos: (dados.candidatos || []).length };
   }
-  // Dados de demonstração (a planilha de exemplo informada pelo RH).
+  // Dados de demonstração, todos FICTÍCIOS (data/exemplo.js): projeto, distritos, unidades e contratações inventados.
   function dadosDeExemplo(autor) {
     if (dados.projetos.length || dados.registros.length) throw new Error('Os dados de exemplo só podem ser carregados em uma base vazia.');
-    const p = salvarProjeto({ nome: 'Exemplo — Contratações RS', uf: 'RS', ano: 2024, descricao: 'Projeto de demonstração. Pode ser editado ou excluído.', cor: '#2563eb' }, autor);
-    const linhas = [
-      ['LOCAL', 'PIRATINI', 'RS', 'PELOTAS', 'PELOTAS'], ['LOCAL', 'PELOTAS', 'RS', 'PELOTAS', 'PELOTAS'],
-      ['MOVEL', 'SANTA MARIA', 'RS', 'PELOTAS', 'PELOTAS'], ['LOCAL', 'PELOTAS', 'RS', 'PELOTAS', 'PELOTAS'],
-      ['MOVEL', 'SAO LOURENCO DO SUL', 'RS', 'PELOTAS', 'PELOTAS'], ['MOVEL', 'RIO PARDO', 'RS', 'PORTO ALEGRE', 'PORTO ALEGRE'],
-      ['LOCAL', 'PELOTAS', 'RS', 'PELOTAS', 'PELOTAS'], ['MOVEL', 'SAO GABRIEL', 'RS', 'MOVEL', 'PORTO ALEGRE'],
-      ['LOCAL', 'BAGE', 'RS', 'PELOTAS', 'PELOTAS'], ['LOCAL', 'JAGUARÃO', 'RS', 'PELOTAS', 'PELOTAS'],
-      ['MOVEL', 'TEUTONIA', 'RS', 'MOVEL', 'PORTO ALEGRE'], ['MOVEL', 'BAGE', 'RS', 'MOVEL', 'PORTO ALEGRE'],
-      ['MOVEL', 'SANTA MARIA', 'RS', 'MOVEL', 'PORTO ALEGRE'], ['MOVEL', 'CAXIAS DO SUL', 'RS', 'MOVEL', 'PORTO ALEGRE'],
-    ];
+    const ex = window.MAPARH_EXEMPLO;
+    if (!ex) throw new Error('O arquivo de exemplo (data/exemplo.js) não foi carregado.');
+    const p = salvarProjeto(ex.projeto, autor);
+    // cidade "Nome" (no estado do projeto) ou "Nome/UF"
+    const achar = txt => { const [nome, uf] = String(txt).split('/'); const u = (uf || p.uf).toUpperCase(); return resolverCidade(nome, u) || cidadeAproximada(nome, u); };
+    aplicarSeedDistritos(ex.distritos.filter(sd => !dados.distritos.some(x => normalizar(x.nome) === normalizar(sd.nome))));
+    if (ex.mapaPdr && !(dados.mapasPdr || []).some(m => normalizar(m.nome) === normalizar(ex.mapaPdr.nome))) {
+      const pontos = [];
+      ex.mapaPdr.unidades.forEach(([nome, cidadeNome, recomendacao, modulo, horas], i) => {
+        const c = achar(cidadeNome);
+        if (!c || c.lat == null) return;
+        const ang = i * 2.399, r = 0.035 + (i % 3) * 0.012;   // espalha em volta da cidade, sem cair um em cima do outro
+        const dm = distritoDaCidade(c.id);
+        pontos.push({ nome, lat: +(c.lat + Math.sin(ang) * r).toFixed(4), lng: +(c.lng + Math.cos(ang) * r).toFixed(4), cidade: c.nome,
+          micro: dm && dm.micro ? dm.micro.nome : '', recomendacao, modulo, horas });
+      });
+      adicionarMapaPdr({ nome: ex.mapaPdr.nome, pontos }, autor);
+    }
     const regs = [];
-    for (const [tipo, origem, uf, atuacaoCol, baseCol] of linhas) {
-      const c = resolverCidade(origem, uf) || cidadeAproximada(origem, uf);
-      const base = resolverCidade(baseCol, p.uf) || cidadeAproximada(baseCol, p.uf);
-      // quando atuacao = 'MOVEL' na coluna → usar base de contratação
-      const atuacaoResolvida = (ehMovel(atuacaoCol) || /^m[oó]vel/i.test(atuacaoCol))
-        ? (base ? base.id : MOVEL)
-        : (resolverCidade(atuacaoCol, p.uf) || cidadeAproximada(atuacaoCol, p.uf))?.id;
-      if (c && atuacaoResolvida) regs.push({ projetoId: p.id, tipo, cidadeId: c.id, atuacao: atuacaoResolvida, baseContratacao: base ? base.id : null });
+    for (const [tipo, origem, atuacao] of ex.contratacoes) {
+      const c = achar(origem), a = achar(atuacao);
+      if (c && a) regs.push({ projetoId: p.id, tipo, cidadeId: c.id, atuacao: a.id, baseContratacao: a.id });
     }
     adicionarRegistros(regs, autor);
+    salvar();
     return regs.length;
   }
 
