@@ -216,3 +216,9 @@ html[data-tema="escuro"] .ct-linha .ct-cheg { display: block; width: fit-content
 /* satélite mais fechado: o que é dado (regiões, bolhas, linhas) fica na frente */
 html[data-tema="escuro"] #mapa[data-fundo="satelite"] .leaflet-tile-pane { filter: brightness(.66) saturate(.85) contrast(1.06); }
 html[data-tema="escuro"] #mapa[data-fundo="ruas"] .leaflet-tile-pane { filter: brightness(.8) saturate(.8); }
+
+/* desempenho do mapa: o desfoque (backdrop-filter) por cima do mapa era refeito a cada quadro ao arrastar
+   (13 quadros/s com ele, 22+ sem). No mapa os painéis ficam com fundo escuro quase opaco, sem desfoque. */
+html[data-tema="escuro"] body.na-pagina-mapa { --vidro: rgba(20, 22, 20, .9); }
+html[data-tema="escuro"] body.na-pagina-mapa *, html[data-tema="escuro"] body.na-pagina-mapa *::before, html[data-tema="escuro"] body.na-pagina-mapa *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html[data-tema="escuro"] body.na-pagina-mapa .topo::before { background: linear-gradient(180deg, rgba(8, 10, 9, .82), rgba(8, 10, 9, .45) 70%, transparent); }

@@ -371,13 +371,20 @@ Paginas.mapa = {
     for (const g of porOrigem.values()) pontos.push([g.cidade.lat, g.cidade.lng]);
     // Agrupa itens que ficariam a menos de `dist` px um do outro no zoom atual. O primeiro item de cada grupo dá a posição.
     function agruparPorProximidade(itens, latLng, dist) {
+      // grade de células do tamanho da distância: cada item só olha os grupos das 9 células vizinhas (antes comparava com todos)
       const z = mapa.getZoom();
-      const grupos = [];
+      const grupos = [], grade = new Map();
       for (const it of itens) {
         const p = mapa.project(latLng(it), z);
+        const cx = Math.floor(p.x / dist), cy = Math.floor(p.y / dist);
         let alvo = null;
-        for (const gr of grupos) { if (gr.ponto.distanceTo(p) <= dist) { alvo = gr; break; } }
-        if (alvo) alvo.itens.push(it); else grupos.push({ ponto: p, latLng: latLng(it), itens: [it] });
+        for (let dx = -1; dx <= 1 && !alvo; dx++) for (let dy = -1; dy <= 1 && !alvo; dy++) {
+          for (const gr of grade.get((cx + dx) + ':' + (cy + dy)) || []) { if (gr.ponto.distanceTo(p) <= dist) { alvo = gr; break; } }
+        }
+        if (alvo) { alvo.itens.push(it); continue; }
+        const gr = { ponto: p, latLng: latLng(it), itens: [it] };
+        grupos.push(gr);
+        const k = cx + ':' + cy; if (!grade.has(k)) grade.set(k, []); grade.get(k).push(gr);
       }
       return grupos;
     }
@@ -708,6 +715,7 @@ Paginas.mapa = {
       return cacheMicroSilo.get(k);
     }
 
+    const rendSilos = L.canvas({ pane: 'silos', tolerance: 4 });
     function renderSilos() {
       camadas.silos.clearLayers();
       const qtdEl = el.querySelector('#qtd-silos');
@@ -719,6 +727,9 @@ Paginas.mapa = {
       if (mapaSel) silos = silos.filter(s => s.mapaId === mapaSel);
       if (qtdEl) qtdEl.textContent = silos.length;
       if (!silosMedidos) { silos.forEach(s => { pontos.push([s.lat, s.lng]); pontosFoco.push([s.lat, s.lng]); }); silosMedidos = true; }
+      // só desenha o que está na tela (com uma folga): com mais de mil unidades, desenhar o país inteiro travava o mapa
+      const vista = mapa.getBounds().pad(0.35);
+      silos = silos.filter(s => vista.contains([s.lat, s.lng]));
 
       // unidades muito próximas no zoom atual viram um único marcador com a quantidade
       for (const gr of agruparPorProximidade(silos, s => [s.lat, s.lng], 30)) {
@@ -739,13 +750,14 @@ Paginas.mapa = {
         const microNome = info ? info.micro.nome : (s.micro || '');
         const distNome = info ? info.distrito.nome : (s.distrito || '');
         const local = [s.cidade, microNome].filter(Boolean).map(UI.esc).join(' · ');
-        const extras = Store.camposDoPonto(s).map(([k, v]) => `<div class="small"><span class="muted">${UI.esc(k)}:</span> ${UI.esc(v)}</div>`).join('');
+        const extras = () => Store.camposDoPonto(s).map(([k, v]) => `<div class="small"><span class="muted">${UI.esc(k)}:</span> ${UI.esc(v)}</div>`).join('');
         let linhaMicro = '<div class="muted small">Cidade fora das microrregiões cadastradas</div>';
         if (microNome) linhaMicro = `<div><span class="ponto-cor" style="background:${UI.esc(cor)}"></span>Microrregião: <b>${UI.esc(microNome)}</b>${distNome ? ` <span class="muted">(${UI.esc(distNome)})</span>` : ''}</div>`;
         else if (distNome) linhaMicro = `<div>Distrito: <b>${UI.esc(distNome)}</b></div>`;
-        const m = L.marker([s.lat, s.lng], { icon: criarIconeSilo(cor), pane: 'silos' })
-          .bindTooltip(balao({ cor, titulo: `🌾 ${UI.esc(s.nome)}`, sub: local, dica: 'clique para ver os detalhes' }), { ...TT, offset: [0, -13] })
-          .bindPopup(`
+        // ponto no canvas (leve) no lugar do ícone em HTML; tooltip e balão montados só quando a pessoa passa/clica
+        const m = L.circleMarker([s.lat, s.lng], { renderer: rendSilos, radius: 6, color: '#fff', weight: 1.5, fillColor: cor, fillOpacity: 0.95, bubblingMouseEvents: false })
+          .bindTooltip(() => balao({ cor, titulo: `🌾 ${UI.esc(s.nome)}`, sub: local, dica: 'clique para ver os detalhes' }), { ...TT, offset: [0, -8] })
+          .bindPopup(() => `
             <div style="min-width:220px">
               <div class="linha" style="gap:6px;margin-bottom:6px;align-items:center">
                 <span style="font-size:18px">🌾</span>
@@ -753,7 +765,7 @@ Paginas.mapa = {
               </div>
               ${s.cidade ? `<div>Cidade: <b>${UI.esc(s.cidade)}</b></div>` : ''}
               ${linhaMicro}
-              ${extras ? `<div style="margin-top:6px">${extras}</div>` : ''}
+              ${(x => x ? `<div style="margin-top:6px">${x}</div>` : '')(extras())}
               <div class="muted small" style="margin-top:8px;border-top:1px solid #eee;padding-top:4px">Mapa: ${UI.esc(s.mapaNome)}</div>
             </div>
           `);
@@ -1983,12 +1995,18 @@ Paginas.mapa = {
         rafZoom = 0;
         if (!ativo) return;
         if (estilo === 'bolhas') desenharOrigens();
-        renderSilos();
         if (el.querySelector('#c-sine').checked) montarCamadaSine();
         if (candLigada()) desenharCandidatos();
         atualizarSetas();
         ajustarRotulos();
       });
+    });
+
+    // as unidades desenham só o que está na tela: refaz ao soltar o mapa (arrastar ou zoom)
+    let rafSilos = 0;
+    mapa.on('moveend', () => {
+      if (rafSilos) cancelAnimationFrame(rafSilos);
+      rafSilos = requestAnimationFrame(() => { rafSilos = 0; if (ativo) renderSilos(); });
     });
 
     let focoInicial = null;
