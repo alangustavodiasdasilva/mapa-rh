@@ -1237,3 +1237,11 @@ select { cursor: pointer; }
   .tabela tbody tr:nth-child(even) { background: none; }
   .dr-hero { background: var(--card); }
 }
+
+/* Contratações: foto da pessoa e linha inteira abre a ficha */
+.ct-com-foto { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ct-pessoa-txt { min-width: 0; }
+.ct-pessoa-txt b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-foto { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; display: inline-flex; }
+.ct-linha-clic { cursor: pointer; }
+.ct-linha-clic:hover { background: rgba(127, 127, 127, .08); }

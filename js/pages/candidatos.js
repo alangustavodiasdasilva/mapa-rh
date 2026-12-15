@@ -2780,7 +2780,13 @@ Paginas.candidatos = {
       if (c) { linhas = c; contarVagas(); desenhar(); } else q('#cd-corpo').innerHTML = '<div class="vazio">Carregando…</div>'; }
     // vindo da tela Vagas por "+ Cadastrar candidato": abre a ficha de cadastro já na vaga (a vaga veio em maparh:cand-vaga)
     let abrirNovo = false; try { abrirNovo = sessionStorage.getItem('maparh:cand-novo') === '1'; sessionStorage.removeItem('maparh:cand-novo'); } catch (e) { /* ok */ }
-    carregar().then(() => { if (abrirNovo && ativo && podeEditar && !document.querySelector('.modal-overlay')) formulario(null); });
+    // vindo de Contratações: abre a ficha da pessoa clicada
+    let abrirId = ''; try { abrirId = sessionStorage.getItem('maparh:cand-abrir') || ''; sessionStorage.removeItem('maparh:cand-abrir'); } catch (e) { /* ok */ }
+    carregar().then(() => {
+      if (!ativo || document.querySelector('.modal-overlay')) return;
+      if (abrirNovo && podeEditar) return formulario(null);
+      if (abrirId) { const p = (linhas || []).find(x => x.id === abrirId); if (p) formulario(p); else UI.toast('Não achei a ficha desta pessoa na sua lista (pode ser de outro RH).', 'aviso', 6000); }
+    });
     // mudou algo (aqui ou em outro computador): busca as pessoas de novo e redesenha no lugar; com janela aberta, só guarda e redesenha depois
     // presença: foto de quem está com a ficha aberta, no cartão / linha (sem redesenhar a tela)
     function marcarOlhando() {

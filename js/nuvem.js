@@ -131,6 +131,28 @@ const Nuvem = (() => {
     } finally { puxando = false; }
   }
 
+  // ---------- proteção dos mapas de unidades ----------
+  // em 15/12/2026 uma aba apagou os 8 mapas de uma vez sem ninguém pedir: agora só sai o que foi excluído na tela Unidades
+  const protegido = chave => chave.startsWith('mapasPdr/') && !(Store.exclusaoPedida && Store.exclusaoPedida(chave));
+  let resgatando = false;
+  async function buscarDeVolta(chaves) {
+    if (resgatando || !sb) return;
+    resgatando = true;
+    try {
+      const ids = chaves.map(c => partes(c)[1]);
+      const { data, error } = await sb.from('maparh_itens').select('colecao,id,dados,removido').eq('colecao', 'mapasPdr').in('id', ids);
+      if (error) throw error;
+      const d = Store.dados; let n = 0;
+      for (const l of data || []) {
+        const chave = 'mapasPdr/' + l.id;
+        if (l.removido) { espelho.delete(chave); bases.delete(chave); continue; }
+        espelho.set(chave, marca(l.dados)); bases.set(chave, versaoDe(l.dados)); porNoLugar(d, chave, l.dados); n++;
+      }
+      if (n) { ordenar(d); Store.reindexar(new Set(['mapasPdr'])); salvarEspelho(); aoMudarRemoto(n, new Set(['mapasPdr'])); }
+    } catch (e) { console.warn('Nuvem: não deu para buscar os mapas de volta', e); }
+    finally { resgatando = false; }
+  }
+
   // ---------- local → nuvem ----------
   const recusadasFixas = new Map();   // chave → versão que o banco recusou
   function comparar() {
@@ -148,9 +170,14 @@ const Nuvem = (() => {
       if (espelho.get(chave) !== marca(obj)) { if (fila.get(chave) !== 'u') mudou = true; fila.set(chave, 'u'); }
       else if (fila.has(chave)) { fila.delete(chave); mudou = true; }
     }
+    const resgatar = [];
     for (const chave of espelho.keys()) {
-      if (!atual.has(chave) && !chave.startsWith('auditoria/') && podeGravar(chave) && fila.get(chave) !== 'd') { fila.set(chave, 'd'); mudou = true; }
+      if (atual.has(chave) || chave.startsWith('auditoria/') || !podeGravar(chave) || fila.get(chave) === 'd') continue;
+      // mapa de unidades que sumiu daqui sem ninguém excluir: não apaga no banco, busca de volta
+      if (protegido(chave)) { resgatar.push(chave); continue; }
+      fila.set(chave, 'd'); mudou = true;
     }
+    if (resgatar.length) buscarDeVolta(resgatar);
     if (mudou) salvarFila();
     if (fila.size) { mudarEstado(navigator.onLine ? 'enviando' : 'offline'); agendarEnvio(); }
   }
@@ -163,6 +190,8 @@ const Nuvem = (() => {
     enviando = true; mudarEstado('enviando');
     try {
       await liberandoProjeto;
+      for (const [chave, op] of [...fila]) if (op === 'd' && protegido(chave)) fila.delete(chave);
+      if (!fila.size) { salvarFila(); enviando = false; mudarEstado('ok'); return; }
       const atual = itensDe(Store.dados);
       const lote = [...fila].slice(0, 400).map(([chave, op]) => {
         const [colecao, id] = partes(chave);
@@ -595,7 +624,12 @@ const Nuvem = (() => {
       const locais = itensDe(local);
       if (vinculado) {
         // alterações feitas aqui que não chegaram a ser enviadas (fechou a aba / estava sem internet)
-        for (const [chave, op] of fila) { if (op === 'd') tirarDoLugar(novo, chave); else if (locais.has(chave)) porNoLugar(novo, chave, locais.get(chave)); }
+        for (const [chave, op] of [...fila]) {
+          // exclusão de mapa de unidades que sobrou na fila (de outra aba/sessão): não vale, o mapa fica
+          if (op === 'd' && protegido(chave)) { fila.delete(chave); continue; }
+          if (op === 'd') tirarDoLugar(novo, chave); else if (locais.has(chave)) porNoLugar(novo, chave, locais.get(chave));
+        }
+        salvarFila();
       } else if (!jaNaNuvem && ((local.projetos || []).length || (local.registros || []).length || (local.vagas || []).length || (local.candidatos || []).length)) {
         // navegador com dados próprios entrando numa nuvem que já tem dados
         const resumo = `${(local.projetos || []).length} projeto(s), ${(local.registros || []).length} contratação(ões), ${(local.vagas || []).length} vaga(s) e ${(local.candidatos || []).length} candidato(s)`;

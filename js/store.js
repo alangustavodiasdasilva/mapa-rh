@@ -1067,10 +1067,14 @@ const Store = (() => {
     auditar('mapaPdr.adicionar', `Mapa ${n} (${novo.pontos.length} unidades/silos)`, autor);
     return novo;
   }
+  // mapas de unidades só saem do banco por exclusão pedida aqui (a sincronização não apaga mapa que "sumiu" sozinho)
+  const exclusoesPedidas = new Set();
+  const exclusaoPedida = chave => exclusoesPedidas.has(chave);
   function excluirMapaPdr(id, autor) {
     if (!dados.mapasPdr) return;
     const m = mapaPdr(id);
     if (!m) return;
+    exclusoesPedidas.add('mapasPdr/' + id);
     dados.mapasPdr = dados.mapasPdr.filter(x => x.id !== id);
     salvar();
     auditar('mapaPdr.excluir', `Mapa ${m.nome}`, autor);
@@ -2020,7 +2024,7 @@ const Store = (() => {
     PALETA_DISTRITOS, gerarTons, corTexto, hexParaHsl, hslParaHex, distritos, distrito, micro, salvarDistrito, excluirDistrito, salvarMicro, excluirMicro,
     importarEstrutura, conflitosCidades, distritoDaCidade, distritoMaisProximo, poloDoDistrito, corDaCidade, corSugeridaDistrito, corSugeridaMicro, cidadesDoDistrito, resumoDistrito, registrosDescartados, cidadeDoSilo, microDoSilo, silosNaRegiao,
     infoCidade, salvarInfoCidade, agenciasSine, agenciasSineImportadas, coberturaSine, portalSine, BASES_SINE, carregarBaseSine, carregarBasesSineEmUso, fonteBaseSine, importarAgenciasSine, removerAgenciasSine, sineDaCidade, sineMaisProximo, config, salvarConfig, adicionarAgenciasOnline, buscaSineRecente, marcarBuscaEstado, buscaEstadoRecente, ufsSemBaseSine,
-    mapasPdr, mapaPdr, adicionarMapaPdr, excluirMapaPdr, todosSilosPdr, parseKML, camposDoPonto, corSugeridaMapaPdr, cidadeMaisProxima, estruturaDoKML, aplicarEstruturaKML,
+    mapasPdr, mapaPdr, adicionarMapaPdr, excluirMapaPdr, exclusaoPedida,todosSilosPdr, parseKML, camposDoPonto, corSugeridaMapaPdr, cidadeMaisProxima, estruturaDoKML, aplicarEstruturaKML,
     STATUS_VAGA, CANAIS, vagas, vaga, vagasVisiveis, vagaNoPedido, vagaNoFiltro, vagasDoFiltro, partesDaVaga, saldoVaga, saldoVagas, textoSaldo, definirContagemVagas, contagemDoAndamento, distritosDaVaga, salvarVaga, mudarStatusVaga, marcarDivulgacao, excluirVaga, textoAnuncio, anuncioPorDistrito,
     PRIORIDADES, JUSTIFICATIVAS, responsaveisDe, podeAprovarVaga, vagaAprovada, aprovarVaga, recusarVaga, aprovarAumento, recusarAumento, temAumentoPendente, aprovadaEm,taxaPreenchimento, tempoMedioContratacao, indicadoresVagas,
     TAXAS_PADRAO, SELOS_PREVISAO, candidatoPronto, taxasAproveitamento, esperadoDoFunil, previsaoVaga, tempoContratacao, mediana,

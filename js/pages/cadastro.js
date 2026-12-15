@@ -181,8 +181,8 @@ Paginas.cadastro = {
           .map(([k, r, d]) => `<button type="button" class="ct-ord ${ord.k === k ? 'ativo' : ''}" data-ord="${k}" title="Ordenar por ${d}${ord.k === k ? ' (clique para inverter)' : ''}">${r}${ord.k === k ? `<i>${(k === 'adm') !== ord.inv ? '▾' : '▴'}</i>` : ''}</button>`).join('')}<span>Admitido por</span><span title="Recontrataria na próxima safra?">Fim de safra</span><span></span></div>
         ${vis.map(p => {
           const pe = p.pessoa || {}, origem = nomeCidade(pe.cidade_origem_id), onde = ondeTrabalha(p);
-          return `<div class="ct-linha" data-id="${p.id}">
-            <span class="ct-pessoa"><b>${UI.esc(pe.nome)}</b><small>${pe.cpf ? RH.fmtCPF(pe.cpf) : 'sem CPF'}${pe.telefone ? ' · ' + UI.esc(pe.telefone) : ''}</small></span>
+          return `<div class="ct-linha ${podeCandidatos ? 'ct-linha-clic' : ''}" data-id="${p.id}" ${podeCandidatos ? `title="Clique para abrir a ficha de ${UI.esc((pe.nome || '').split(' ')[0])}"` : ''}>
+            <span class="ct-pessoa ct-com-foto">${pe.foto ? `<img class="ct-foto" src="${UI.esc(pe.foto)}" alt="">` : `<span class="ct-foto ct-foto-ini">${UI.avatar({ nome: pe.nome || '?' }, 40)}</span>`}<span class="ct-pessoa-txt"><b>${UI.esc(pe.nome)}</b><small>${pe.cpf ? RH.fmtCPF(pe.cpf) : 'sem CPF'}${pe.telefone ? ' · ' + UI.esc(pe.telefone) : ''}</small></span></span>
             <span data-rot="Cargo">${UI.esc(p.cargo || '—')}</span>
             <span data-rot="Onde">${UI.badgeTipo(p.tipo || 'LOCAL')} ${origem ? UI.esc(origem) : '<span class="muted">origem?</span>'} <span class="muted">→</span> ${onde ? UI.esc(onde) : '<span class="muted">—</span>'}${p.distancia_km != null && +p.distancia_km > 0 ? ` <span class="muted small">(${UI.fmtKm(+p.distancia_km)})</span>` : ''}</span>
             <span data-rot="Admitido em">${dia(p.admitido_em) || '—'}</span>
@@ -190,7 +190,7 @@ Paginas.cadastro = {
             <span data-rot="Admitido por" class="ct-quem">${(() => { const q2 = quemAdmitiu(p); const nome = q2 ? q2.nome : nomeRh(p); const u = q2 && q2.login ? Store.usuarioPorLogin(q2.login) : null;
               return nome ? `${UI.avatar(u || { nome }, 22)}<span title="${UI.esc(q2 ? 'Admitido por ' + nome : 'RH responsável (admissão anterior ao histórico)')}">${UI.esc(String(nome).split(' ')[0])}</span>` : '—'; })()}</span>
             <span data-rot="Fim de safra" class="ct-aval">${celAval(p)}</span>
-            <span class="ct-acao nao-imprimir">${podeCandidatos ? `<button class="btn-link" data-abrir="${p.id}" title="Abre em Candidatos (para mudar ou desfazer a admissão)">Abrir</button>` : ''}</span>
+            <span class="ct-acao nao-imprimir">${podeCandidatos ? `<button class="btn-link" data-abrir="${p.id}" title="Abre a ficha da pessoa (para ver, mudar ou desfazer a admissão)">Abrir ficha</button>` : ''}</span>
           </div>`;
         }).join('')}
       </div>
@@ -211,9 +211,13 @@ Paginas.cadastro = {
       if (o) { ord = { k: o.dataset.ord, inv: ord.k === o.dataset.ord ? !ord.inv : false }; limite = 100; desenhar(); const n2 = q(`[data-ord="${ord.k}"]`); if (n2) n2.focus(); return; }
       const av = e.target.closest('[data-avaliar]');
       if (av) { const p = (pessoas || []).find(x => x.id === av.dataset.avaliar); if (p && Safra) Safra.janela(p, () => desenhar()); return; }
-      const b = e.target.closest('[data-abrir]'); if (!b) return;
-      const p = (pessoas || []).find(x => x.id === b.dataset.abrir); if (!p) return;
-      try { sessionStorage.setItem('maparh:cand-seg', 'admitido'); sessionStorage.setItem('maparh:cand-busca', p.pessoa.nome); localStorage.setItem('maparh:cand-projeto', projetoId); } catch (er) { /* ok */ }
+      // "Abrir" ou qualquer parte livre da linha: abre a ficha da pessoa em Candidatos
+      const b = e.target.closest('[data-abrir]') || (!e.target.closest('a, button, input, select') && e.target.closest('.ct-linha[data-id]'));
+      if (!b) return;
+      const sel = window.getSelection && window.getSelection(); if (!b.dataset.abrir && sel && String(sel).trim()) return;
+      const p = (pessoas || []).find(x => x.id === (b.dataset.abrir || b.dataset.id)); if (!p) return;
+      if (!podeCandidatos) { UI.toast('A ficha fica em Candidatos, que o seu acesso não abre. Peça ao gestor.', 'aviso'); return; }
+      try { sessionStorage.setItem('maparh:cand-seg', 'admitido'); sessionStorage.setItem('maparh:cand-busca', (p.pessoa || {}).nome || ''); sessionStorage.setItem('maparh:cand-abrir', p.id); localStorage.setItem('maparh:cand-projeto', projetoId); } catch (er) { /* ok */ }
       App.ir('candidatos');
     });
 
