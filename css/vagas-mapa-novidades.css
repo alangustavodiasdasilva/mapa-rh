@@ -52,6 +52,8 @@ button.vg-et.vgn-et-parado:hover { border-color: #d97706; }
 .vgn-prog-txt { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 5px; font-size: 13.5px; }
 .vgn-prog .vg-barra { display: block; height: 6px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
 .vgn-prog .vg-barra i { display: block; height: 100%; border-radius: 999px; background: var(--sucesso); transition: width .2s; }
+.vgn-proximo { margin-top: 10px; padding: 9px 12px; border: 1px solid #bfdbfe; background: #eff6ff; color: #1e3a8a; border-radius: 8px; font-size: 13px; line-height: 1.45; }
+.vgn-proximo .btn { margin-top: 6px; }
 
 @media (max-width: 1100px) {
   .vgn-pend-linha { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
@@ -141,6 +143,9 @@ button.vg-et.vgn-et-parado:hover { border-color: #d97706; }
 .vg-rh-op .vgn-rh-op-txt { display: inline-flex; flex-direction: column; align-items: flex-start; line-height: 1.15; text-align: left; }
 .vg-rh-op .vgn-rh-carga { font-size: 11px; font-weight: 400; color: var(--muted); }
 .vg-rh-op.on .vgn-rh-carga { color: var(--primaria-escura, var(--primaria)); }
+/* RH sem acesso ao projeto da vaga: não enxergaria a vaga (o administrador pode liberar ao salvar) */
+.vg-rh-op.sem-acesso { border-style: dashed; border-color: var(--aviso); }
+.vg-rh-op .vgn-rh-semacesso { font-size: 11px; font-weight: 600; color: var(--aviso); }
 
 /* ---- pedir vaga: começar de uma vaga anterior e modelo do cargo ---- */
 .vgn-copiar { margin: -2px 0 12px; padding: 10px 12px; border: 1px dashed #bfdbfe; border-radius: 8px; background: #f8fbff; }

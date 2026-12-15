@@ -815,19 +815,10 @@ Paginas.mapa = {
         try { Store.definirContagemVagas(await Nuvem.rh.contagemVagas(App.filtros.projetoId)); } catch (e) { /* sem contagem: mostra só o pedido */ }
       }
       if (!ativo || vez !== montandoFalta) return;
-      const fT = App.filtros.tipo;
-      const porD = new Map();
+      // a conta única do Store (saldoVagas), com os filtros do topo; vaga antiga cai no distrito da cidade dela
       const doFiltro = opcoesFalta();
-      for (const v of doFiltro) {
-        for (const x of v.porDistrito) {
-          const a = porD.get(x.distrito.id) || { pl: 0, pm: 0, al: 0, am: 0, vagas: [] };
-          let f = 0;
-          if (fT !== 'MOVEL') { a.pl += x.locais; a.al += Math.min(x.admLoc, x.locais); f += Math.max(0, x.locais - x.admLoc); }
-          if (fT !== 'LOCAL') { a.pm += x.moveis; a.am += Math.min(x.admMov, x.moveis); f += Math.max(0, x.moveis - x.admMov); }
-          a.vagas.push({ titulo: v.titulo, falta: f });
-          porD.set(x.distrito.id, a);
-        }
-      }
+      const saldo = Store.saldoVagas(doFiltro, { distritoId: App.filtros.distritoId, microId: App.filtros.microId, tipo: App.filtros.tipo });
+      const porD = new Map(saldo.porDistrito.map(s => [s.id, { pl: s.pl, pm: s.pm, al: s.al, am: s.am, vagas: s.vagas.map(o => ({ titulo: o.vaga.titulo, falta: o.faltam })) }]));
       // 1º: as contas e o resumo no painel (sai na hora); 2º: a pintura (espera a malha dos municípios)
       const itens = [];
       for (const d of distritos) {
@@ -836,7 +827,7 @@ Paginas.mapa = {
         const ped = a.pl + a.pm, adm = a.al + a.am, fl = a.pl - a.al, fm = a.pm - a.am;
         itens.push({ d, a, cids, ped, adm, fl, fm, falta: fl + fm, p: adm / ped, cor: corFalta(adm / ped) });
       }
-      resumirFalta(itens, doFiltro.length);
+      resumirFalta(itens, doFiltro.length, saldo.semDistrito);
       for (const { d, a, cids, ped, adm, fl, fm, falta, p, cor } of itens) {
         const quais = a.vagas.filter(x => x.falta).sort((x, y) => y.falta - x.falta);
         const tip = balao({ cor, titulo: `Distrito ${UI.esc(d.nome)}`, tipo: 'pedido das vagas aprovadas', sub: `${adm} de ${ped} admitidos (${Math.round(100 * p)}%) · locais ${a.al}/${a.pl} · móveis ${a.am}/${a.pm}` +
@@ -860,7 +851,7 @@ Paginas.mapa = {
     // filtros da camada: RH responsável e vaga (só as vagas aprovadas com distrito, do filtro do topo). Devolve as vagas que entram na conta.
     const selFaltaRh = el.querySelector('#c-falta-rh'), selFaltaVaga = el.querySelector('#c-falta-vaga'), resumoFalta = el.querySelector('#c-falta-resumo');
     function opcoesFalta() {
-      const todas = Store.vagasVisiveis(App.usuario, { projetoId: App.filtros.projetoId }).filter(v => v.aprovada && v.status !== 'cancelada' && v.porDistrito.length);
+      const todas = Store.vagasDoFiltro(App.usuario, App.filtros).filter(Store.vagaNoPedido);
       const rhs = new Map();
       for (const v of todas) for (const l of (v.responsaveis || [])) { const u = Store.usuarioPorLogin(l); rhs.set(l, u ? u.nome : l); }
       const rhAtual = selFaltaRh.value, vagaAtual = selFaltaVaga.value;
@@ -868,23 +859,25 @@ Paginas.mapa = {
       selFaltaRh.value = rhs.has(rhAtual) ? rhAtual : '';
       selFaltaRh.hidden = rhs.size < 2;
       const doRh = todas.filter(v => !selFaltaRh.value || (v.responsaveis || []).includes(selFaltaRh.value)).sort((a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR'));
-      selFaltaVaga.innerHTML = `<option value="">Todas as vagas (${doRh.length})</option>` + doRh.map(v => `<option value="${UI.esc(v.id)}">${UI.esc(v.titulo)}${v.contagemCarregada ? (v.faltam ? ` · faltam ${v.faltam}` : ' · completa') : ''}</option>`).join('');
+      selFaltaVaga.innerHTML = `<option value="">Todas as vagas (${doRh.length})</option>` + doRh.map(v => `<option value="${UI.esc(v.id)}">${UI.esc(v.titulo)}${v.contagemCarregada ? ' · ' + Store.textoSaldo(Store.saldoVaga(v, { distritoId: App.filtros.distritoId, microId: App.filtros.microId, tipo: App.filtros.tipo })) : ''}</option>`).join('');
       selFaltaVaga.value = doRh.some(v => v.id === vagaAtual) ? vagaAtual : '';
       selFaltaVaga.hidden = !doRh.length;
       return doRh.filter(v => !selFaltaVaga.value || v.id === selFaltaVaga.value);
     }
     // resumo no painel: total que falta e os distritos, do que mais falta para o que menos falta (clique aproxima)
-    function resumirFalta(itens, nVagas) {
+    // sem: vagas antigas cuja cidade não está em distrito nenhum (não dá para pintar, mas entram no total)
+    function resumirFalta(itens, nVagas, sem) {
       const selo = el.querySelector('#c-falta-selo');
-      if (!itens.length) {
-        resumoFalta.innerHTML = `<div class="muted small">${nVagas ? 'As vagas deste filtro não têm distrito na região mostrada.' : 'Nenhuma vaga aprovada com distrito neste filtro.'}</div>`;
+      const linhaSem = sem && sem.pedidas ? `<div class="mpn-falta-linha" style="cursor:default" title="Vagas antigas cuja cidade não está em nenhum distrito: ${UI.esc(sem.vagas.map(o => o.vaga.titulo).join(', '))}"><i style="background:var(--texto-2, #94a3b8)"></i><span>Sem distrito</span><b>${sem.faltam ? `faltam ${sem.faltam}` : 'completo'}</b></div>` : '';
+      if (!itens.length && !linhaSem) {
+        resumoFalta.innerHTML = `<div class="muted small">${nVagas ? 'As vagas deste filtro não têm distrito na região mostrada.' : 'Nenhuma vaga aprovada neste filtro.'}</div>`;
         if (selo) selo.textContent = ''; return;
       }
-      const falta = itens.reduce((n, x) => n + x.falta, 0), ped = itens.reduce((n, x) => n + x.ped, 0);
+      const falta = itens.reduce((n, x) => n + x.falta, 0) + (sem ? sem.faltam : 0), ped = itens.reduce((n, x) => n + x.ped, 0) + (sem ? sem.pedidas : 0);
       if (selo) selo.textContent = falta ? `faltam ${UI.fmtNum(falta)}` : 'completo';
       resumoFalta.innerHTML = `<div class="mpn-falta-total">${falta ? `Faltam <b>${UI.fmtNum(falta)}</b> de ${UI.fmtNum(ped)} pessoas` : `Pedido completo: <b>${UI.fmtNum(ped)}</b> pessoas`}</div>` +
         itens.slice().sort((a, b) => b.falta - a.falta || a.d.nome.localeCompare(b.d.nome, 'pt-BR', { numeric: true })).map(x =>
-          `<button type="button" class="mpn-falta-linha" data-d="${UI.esc(x.d.id)}" title="${x.adm} de ${x.ped} admitidos · locais ${x.a.al}/${x.a.pl} · móveis ${x.a.am}/${x.a.pm}. Clique para aproximar."><i style="background:${x.cor}"></i><span>${UI.esc(x.d.nome)}</span><b>${x.falta ? `faltam ${x.falta}` : 'completo'}</b></button>`).join('') +
+          `<button type="button" class="mpn-falta-linha" data-d="${UI.esc(x.d.id)}" title="${x.adm} de ${x.ped} admitidos · locais ${x.a.al}/${x.a.pl} · móveis ${x.a.am}/${x.a.pm}. Clique para aproximar."><i style="background:${x.cor}"></i><span>${UI.esc(x.d.nome)}</span><b>${x.falta ? `faltam ${x.falta}` : 'completo'}</b></button>`).join('') + linhaSem +
         '<div class="mpn-escala"><span>falta tudo</span><i></i><span>completo</span></div>';
     }
     resumoFalta.addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (!b) return; const d = Store.distrito(b.dataset.d); if (d) focar(Store.cidadesDoDistrito(d)); });

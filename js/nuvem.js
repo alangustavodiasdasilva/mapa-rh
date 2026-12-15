@@ -321,7 +321,7 @@ const Nuvem = (() => {
   function erroRh(e) {
     const m = (e && e.message) || String(e);
     if (/maparh_pre_unica_aberta/.test(m)) return new Error('Esta pessoa já está em andamento neste projeto.');
-    if (/maparh_pessoas_cpf_key/.test(m)) return new Error('Já existe uma pessoa com este CPF.');
+    if (/maparh_pessoas_cpf_key/.test(m)) return new Error('Já existe outra pessoa com este CPF. Se for a mesma pessoa, procure o CPF na busca de Candidatos e continue por aquela ficha (se ela não aparecer para você, peça ao administrador). Se for outra pessoa, confira os números.');
     if (/maparh_pessoas_cpf_check/.test(m)) return new Error('CPF inválido.');
     if (/maparh_pessoas_nascimento_check/.test(m)) return new Error('Data de nascimento inválida (no futuro ou antes de 1920).');
     if (/ADMISSAO_BLOQUEADA: ?(.*)/.test(m)) return new Error('O banco não deixou admitir: ' + m.match(/ADMISSAO_BLOQUEADA: ?(.*)/)[1] + '.');

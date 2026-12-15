@@ -242,6 +242,15 @@ Paginas.candidatos = {
     }
     const textoDinamica = p => { const s = dinamicaDe(p); return s.completa ? 'Completa' : [s.recusados.length ? `${s.recusados.length} recusado${s.recusados.length > 1 ? 's' : ''}` : '', s.faltam.length ? `${s.faltam.length === 1 ? 'falta' : 'faltam'} ${s.faltam.length}` : ''].filter(Boolean).join(', '); };
     const mapaDe = p => Object.fromEntries(docsDe(p).map(d => [d.nome, d.estado]));
+    // o documento "Exame admissional" é o próprio ASO: com o ASO Apto (ou dispensado), ele sai da lista do que falta sozinho
+    // (antes o RH marcava o ASO e o documento continuava travando a admissão). Muda o mapa; devolve true se mudou algo.
+    const ehExameAso = n => /^\s*exame admissional/i.test(n) || /\bASO\b/.test(n);
+    function asoCobreExame(mapaX, aso) {
+      if (!['ok', 'dispensado'].includes(aso) || !mapaX) return false;
+      let mudou = false;
+      for (const k of Object.keys(mapaX)) if (ehExameAso(k) && mapaX[k] === 'falta') { mapaX[k] = aso === 'ok' ? 'entregue' : 'dispensado'; mudou = true; }
+      return mudou;
+    }
 
     // ---------- onde a pessoa mora, para onde vai ----------
     const projeto = () => Store.projeto(projetoId);
@@ -249,6 +258,11 @@ Paginas.candidatos = {
     const nomeCidade = id => { const c = cidade(id); return c ? `${c.nome}/${c.uf}` : ''; };
     const distritosProjeto = () => { const ufs = Store.ufsProjeto(projeto()); return Store.distritos().filter(d => !d.uf || ufs.includes(d.uf)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true })); };
     const vagasProjeto = () => Store.vagasVisiveis(eu, { projetoId }).filter(v => v.aprovada);
+    // vagas para LER (nome, prazo, filtro Vaga): as do RH e as de outro RH em que ele tem candidato (só acompanha; o banco
+    // deixa ler). Escolher vaga para a pessoa continua só nas vagas dele (vagasProjeto).
+    const vagasLeitura = () => veTudo ? vagasProjeto() : Store.vagasVisiveis(eu, { projetoId, extras: new Set(linhas.map(p => p.vaga_id).filter(Boolean)) }).filter(v => v.aprovada);
+    const deOutroRh = v => !!v && eu.perfil === 'analista' && !(v.responsaveis || []).includes(eu.login);
+    const rotuloDeOutro = v => { if (!deOutroRh(v)) return ''; const u = Store.usuarioPorLogin((v.responsaveis || [])[0]); return ` (vaga de ${u ? u.nome.split(' ')[0] : 'outro RH'})`; };
     const rotuloVaga = v => v ? `${v.titulo}${v.porDistrito && v.porDistrito.length ? ' · ' + v.porDistrito.map(x => x.distrito.nome).join(', ') : v.cidade ? ' · ' + v.cidade.nome : ''}` : '';
     const distritoUnico = v => v && v.porDistrito && v.porDistrito.length === 1 ? v.porDistrito[0].distrito : null;
     const vagaDe = id => vagaRapida(id);   // pelo cache do desenho (não recalcula as vagas a cada cartão)
@@ -403,7 +417,7 @@ Paginas.candidatos = {
     const PRIOR = { urgente: 0, alta: 1, normal: 2, baixa: 3 };
     // vagas guardadas durante um desenho da tela (ordenar consulta a vaga muitas vezes)
     let cacheVagas = null;
-    const vagaRapida = id => { if (!id) return null; if (!cacheVagas) { cacheVagas = new Map(vagasProjeto().map(v => [v.id, v])); setTimeout(() => { cacheVagas = null; }, 0); } return cacheVagas.get(id) || null; };
+    const vagaRapida = id => { if (!id) return null; if (!cacheVagas) { cacheVagas = new Map(vagasLeitura().map(v => [v.id, v])); setTimeout(() => { cacheVagas = null; }, 0); } return cacheVagas.get(id) || null; };
     const chaveUrgencia = p => { const v = vagaRapida(p.vaga_id); return v ? [v.atrasada ? 0 : 1, PRIOR[v.prioridade] != null ? PRIOR[v.prioridade] : 2, v.dataNecessidade || '9999-12-31'] : [1, 4, '9999-12-31']; };
     const porUrgencia = (x, y) => { const a = chaveUrgencia(x), b = chaveUrgencia(y); return a[0] - b[0] || a[1] - b[1] || a[2].localeCompare(b[2]); };
     const seloPrazo = p => { const v = vagaRapida(p.vaga_id); if (!v || !emAndamento(p)) return '';
@@ -416,12 +430,12 @@ Paginas.candidatos = {
     function acaoPrincipal(p, curto) {   // curto: rótulos menores para caber no cartão do Quadro
       if (p.etapa === 'triagem') return linkWhats(p.pessoa) && !contatoEm(p)
         ? '<button class="btn btn-pequeno btn-wa" data-acao="contato" title="Abre o WhatsApp com a mensagem de primeiro contato">1º contato</button>'
-        : `<button class="btn btn-pequeno btn-primario" data-acao="avancar">${curto ? 'Entrevistar' : 'Entrevistar →'}</button>`;
+        : `<button class="btn btn-pequeno btn-primario" data-acao="avancar" title="Marcar a entrevista (data e horário)">${curto ? 'Entrevistar' : 'Entrevistar →'}</button>`;
       const res = (p.entrevista && p.entrevista.resultado) || 'aguardando', temData = p.entrevista && p.entrevista.data;
-      return res === 'aprovado' ? `<button class="btn btn-pequeno btn-primario" data-acao="avancar" title="Aprovado: vai para a Documentação">${curto ? 'Docs →' : 'Documentação →'}</button>`
-        : res === 'faltou' ? '<button class="btn btn-pequeno btn-primario" data-acao="remarcar">Remarcar</button>'
-        : !temData ? '<button class="btn btn-pequeno btn-primario" data-acao="agendar">Agendar</button>'
-        : `<button class="btn btn-pequeno" data-acao="resultado" title="Marcar o resultado da entrevista">${curto ? 'Resultado' : 'Marcar resultado'}</button>`;
+      return res === 'aprovado' ? `<button class="btn btn-pequeno btn-primario" data-acao="avancar" title="Aprovado: vai para a Documentação (documentos, ASO e treinamento)">${curto ? 'Docs →' : 'Documentação →'}</button>`
+        : res === 'faltou' ? '<button class="btn btn-pequeno btn-primario" data-acao="remarcar" title="Não compareceu: marcar outra data">Remarcar</button>'
+        : !temData ? '<button class="btn btn-pequeno btn-primario" data-acao="agendar" title="Marcar a data e o horário da entrevista">Agendar</button>'
+        : `<button class="btn btn-pequeno${temData <= RH.hoje() ? ' btn-primario' : ''}" data-acao="resultado" title="Aprovado, reprovado ou não compareceu: um clique">${curto ? 'Resultado' : 'Marcar resultado'}</button>`;
     }
     const diasNaEtapa = p => { const ts = p.etapa_em || p.criado_em; return ts ? Math.max(0, Math.floor((Date.now() - new Date(ts).getTime()) / 86400000)) : 0; };
     const linkWhats = (pe, msg) => { const t = RH.soDigitos(pe.telefone); return t.length >= 10 ? `https://wa.me/55${t}${msg ? '?text=' + encodeURIComponent(msg) : ''}` : ''; };
@@ -486,7 +500,35 @@ Paginas.candidatos = {
     const emAndamento = p => p.situacao === 'em_andamento';
     const naEtapa = (p, e) => emAndamento(p) && p.etapa === e;
     const barradaEm = p => p.aso === 'inapto' ? 'inapto no ASO' : p.treinamento === 'reprovado' ? 'reprovado no treinamento' : '';
-    // O que ainda impede a admissão. É a mesma regra que o banco aplica: sem nada aqui, pode admitir.
+    // O que a vaga da pessoa ainda deixa admitir (a mesma regra da trava maparh_admitir no banco):
+    // vaga com distritos = o distrito da pessoa tem de estar na vaga, pedir o tipo dela (local/móvel) e ainda ter lugar;
+    // vaga antiga (sem distritos) = só do tipo da vaga e até a quantidade pedida. Devolve o motivo em português, ou ''.
+    const nomeTipoPl = t => t === 'MOVEL' ? 'móveis' : 'locais';
+    function travaDaVaga(p) {
+      const vg = p.vaga_id ? Store.vaga(p.vaga_id) : null;
+      if (!vg || ['cancelada', 'recusada'].includes(vg.status)) return '';
+      const ve = vagaDe(p.vaga_id);   // com a contagem de admitidos (só as vagas que este usuário enxerga)
+      const tipo = p.tipo === 'MOVEL' ? 'MOVEL' : 'LOCAL';
+      const dists = Store.distritosDaVaga(vg);
+      if (dists.length) {
+        const nomes = dists.map(x => x.distrito.nome).join(', ');
+        if (!p.distrito_id) return `sem distrito: escolha na ficha um dos distritos da vaga (${nomes})`;
+        const x = dists.find(y => y.distrito.id === p.distrito_id);
+        const nomeD = (Store.distrito(p.distrito_id) || {}).nome || 'escolhido';
+        if (!x) return `o distrito ${nomeD} não está na vaga "${vg.titulo}" (ela pede: ${nomes}): mude o distrito na ficha`;
+        const ped = tipo === 'MOVEL' ? x.moveis : x.locais;
+        if (!ped) return `a vaga não pede ${nomeTipoPl(tipo)} no distrito ${nomeD}: mude o tipo (local ou móvel) ou o distrito na ficha`;
+        const xe = ve && ve.contagemCarregada ? ve.porDistrito.find(y => y.distrito.id === p.distrito_id) : null;
+        const adm = xe ? (tipo === 'MOVEL' ? xe.admMov : xe.admLoc) : 0;
+        if (xe && adm >= ped) return `a vaga já tem ${adm} de ${ped} ${nomeTipoPl(tipo)} admitidos no distrito ${nomeD}: peça ao administrador para aumentar a vaga ou escolha outro distrito`;
+        return '';
+      }
+      const tipoV = vg.tipo === 'MOVEL' ? 'MOVEL' : 'LOCAL';
+      if (tipo !== tipoV) return `a vaga "${vg.titulo}" pede só pessoas ${nomeTipoPl(tipoV)}: mude o tipo na ficha ou use outra vaga`;
+      if (ve && ve.contagemCarregada) { const s = Store.saldoVaga(ve); if (s.pedidas && !s.faltam) return `a vaga "${vg.titulo}" já está completa (${s.admitidas} de ${s.pedidas}): peça ao administrador para aumentar a vaga`; }
+      return '';
+    }
+    // O que ainda impede a admissão. É a mesma regra que o banco aplica (trava da admissão e da vaga): sem nada aqui, pode admitir.
     function bloqueios(p) {
       const b = [], pe = p.pessoa, din = dinamicaDe(p), id = RH.idade(pe.nascimento);
       if (p.etapa !== 'documentos') b.push(`ainda está na ${ETAPAS[p.etapa] || p.etapa}`);
@@ -496,13 +538,15 @@ Paginas.candidatos = {
       if (din.recusados.length) b.push(`${din.recusados.length} documento${din.recusados.length > 1 ? 's' : ''} recusado${din.recusados.length > 1 ? 's' : ''}`);
       if (din.faltam.length) b.push(`${din.faltam.length === 1 ? 'falta 1 documento' : `faltam ${din.faltam.length} documentos`}`);
       if (!['ok', 'dispensado'].includes(p.aso) && p.aso !== 'inapto') b.push('ASO não concluído');
-      else if (p.aso === 'ok' && (!p.aso_data || p.aso_data > RH.hoje())) b.push('ASO apto sem data (preencha a data do exame)');
+      else if (p.aso === 'ok' && !p.aso_data) b.push('ASO apto sem data: preencha a data do exame');
+      else if (p.aso === 'ok' && p.aso_data > RH.hoje()) b.push(`ASO marcado como Apto com data futura (${RH.fmtDia(p.aso_data)}): deixe como Agendado até o exame acontecer`);
       if (!['ok', 'dispensado'].includes(p.treinamento) && p.treinamento !== 'reprovado') b.push('treinamento não concluído');
       if (!cidade(pe.cidade_origem_id)) b.push('sem cidade de origem');
       if (!cidade(trabalhoId(p))) b.push('sem distrito ou cidade de trabalho');
       const vg = p.vaga_id ? Store.vaga(p.vaga_id) : null;
       // vaga que este usuário não enxerga (é de outro RH) não trava aqui: o banco confere se ela existe e está aberta
       if (vg && ['cancelada', 'recusada'].includes(vg.status)) b.push(`a vaga foi ${vg.status === 'cancelada' ? 'cancelada' : 'recusada'}: mude a vaga na ficha`);
+      const tv = travaDaVaga(p); if (tv) b.push(tv);
       return b;
     }
     // CNH: "não tem" (ou parecido) = sem habilitação; em branco = não informada. Fica visível no cartão.
@@ -565,6 +609,7 @@ Paginas.candidatos = {
     const motivoBase = p => String(p.motivo_saida || '').split(' — ')[0].trim() || 'Sem motivo anotado';
 
     el.innerHTML = `
+      ${eu.perfil === 'analista' ? UI.dicaNovato('candidatos-rh', 'Cada coluna é uma etapa: <b>Triagem</b> (primeiro contato) → <b>Entrevista</b> → <b>Documentação</b> (a dinâmica: conferir os documentos) → <b>Admitir</b>. Abra o cartão para avançar a pessoa. Escolha a sua vaga no filtro <b>Vaga</b> para ver quantas pessoas ainda faltam nela. Quem foi reprovado ou está inapto não pode ser admitido.') : ''}
       <div class="card sem-padding cd-pagina">
         <div class="cad-barra cd-barra">
           <label class="cad-proj">Projeto<select id="cd-projeto">${projetos.map(p => `<option value="${p.id}" ${p.id === projetoId ? 'selected' : ''}>${UI.esc(Store.rotuloProjeto(p))}</option>`).join('')}</select></label>
@@ -575,7 +620,7 @@ Paginas.candidatos = {
           <div class="linha nao-imprimir">
             <div class="cd-mais"><button type="button" class="btn" id="cd-planilha" aria-haspopup="menu" aria-expanded="false">Planilha ▾</button><div class="cd-menu" id="cd-planilha-menu" hidden>
               ${podeEditar && veTudo ? '<button type="button" id="cd-importar">Importar planilha do formulário</button>' : ''}
-              <button type="button" id="cd-exportar" title="Baixa a lista que está na tela no modelo da planilha SEMANA">Exportar a lista (modelo SEMANA)</button>
+              <button type="button" id="cd-exportar" title="Baixa em Excel a lista que está na tela, no mesmo modelo da planilha semanal de admissões (a SEMANA)">Baixar a lista em Excel (planilha semanal)</button>
             </div></div>
             ${podeEditar ? '<button class="btn" id="cd-banco" title="Quem trabalhou em outras safras e foi avaliado como recontrataria: chame e traga para esta safra">Banco de talentos</button>' : ''}
             ${podeEditar ? '<button class="btn" id="cd-mensagens" title="Textos padrão que você manda pelo WhatsApp">Minhas mensagens</button>' : ''}
@@ -592,6 +637,7 @@ Paginas.candidatos = {
         <div id="cd-aviso"></div>
         <div id="cd-corpo"></div>
       </div>`;
+    UI.ligarDicas(el);
     const q = s => el.querySelector(s);
     if (buscaIni) { busca = buscaIni; q('#cd-busca').value = buscaIni; }
     q('#cd-planilha').addEventListener('click', e => { e.stopPropagation(); const mn = q('#cd-planilha-menu'); if (mn.hidden) { UI.abrirMenu(q('#cd-planilha'), mn); q('#cd-planilha').setAttribute('aria-expanded', 'true'); } else { mn.hidden = true; q('#cd-planilha').setAttribute('aria-expanded', 'false'); } });
@@ -615,7 +661,7 @@ Paginas.candidatos = {
     const seloJaTrabalhou = p => jaTrabProj === projetoId && p.pessoa ? RhSafra.seloJa(jaTrab.get(p.pessoa.id)) : '';
     async function carregar() {
       carregarJaTrabalhou();
-      try { linhas = await Nuvem.rh.listar(projetoId); contarVagas(); Nuvem.rh.contagemVagas(projetoId).then(m => { Store.definirContagemVagas(m); if (ativo && vista === 'rh') desenhar(); }).catch(() => {}); }
+      try { linhas = await Nuvem.rh.listar(projetoId); contarVagas(); recontarVagas(); }
       catch (e) { if (ativo) q('#cd-corpo').innerHTML = `<div class="vazio erro">Não foi possível carregar: ${UI.esc(e.message)}<br><button class="btn btn-pequeno" data-recarregar style="margin-top:10px">Tentar de novo</button></div>`; return; }
       if (ativo) desenhar();
     }
@@ -696,11 +742,13 @@ Paginas.candidatos = {
       return l;
     }
     function desenharFiltros() {
-      const vagas = vagasProjeto();
+      const vagas = vagasLeitura();
       const contV = id => linhas.filter(p => (id === '(sem)' ? !p.vaga_id : p.vaga_id === id)).length;
       if (vagaId && vagaId !== '(sem)' && !vagas.some(v => v.id === vagaId)) vagaId = '';
       const semVaga = contV('(sem)');
-      q('#cd-vaga').innerHTML = `<option value="">Todas (${linhas.length})</option>` + vagas.map(v => `<option value="${v.id}" ${v.id === vagaId ? 'selected' : ''}>${UI.esc(rotuloVaga(v))} (${contV(v.id)})</option>`).join('') +
+      // ao lado de cada vaga: quantos candidatos ela tem e quanto ainda falta contratar (a conta única do Store)
+      const faltaV = v => { if (!v.contagemCarregada || !Store.vagaNoPedido(v)) return ''; const s = Store.saldoVaga(v); return !s.pedidas ? '' : s.faltam ? ` · ${s.faltam === 1 ? 'falta 1' : 'faltam ' + s.faltam} de ${s.pedidas}` : ' · completa'; };
+      q('#cd-vaga').innerHTML = `<option value="">Todas (${qtd(linhas.length, 'candidato', 'candidatos')})</option>` + vagas.map(v => `<option value="${v.id}" ${v.id === vagaId ? 'selected' : ''}>${UI.esc(rotuloVaga(v) + rotuloDeOutro(v))} (${qtd(contV(v.id), 'candidato', 'candidatos')}${faltaV(v)})</option>`).join('') +
         (semVaga && vagas.length ? `<option value="(sem)" ${vagaId === '(sem)' ? 'selected' : ''}>Sem vaga (${semVaga})</option>` : '');
       const contD = new Map(); let semD = 0;
       for (const p of linhas) { if (!p.distrito_id) { semD++; continue; } contD.set(p.distrito_id, (contD.get(p.distrito_id) || 0) + 1); }
@@ -733,8 +781,26 @@ Paginas.candidatos = {
       const semRh = veTudo && podeEditar ? base({ semAnalista: true }).filter(p => emAndamento(p) && !chaveAnalista(p)).length : 0;
       q('#cd-aviso').innerHTML = semRh && analista !== '(sem)' ? `<div class="cd-aviso"><span><b>${qtd(semRh, 'candidato', 'candidatos')}</b> em andamento sem RH responsável.</span><button class="btn btn-pequeno" data-direcionar>Direcionar para um RH</button><button class="btn-link" data-ver-sem>Ver quem são</button></div>`
         : semRh ? `<div class="cd-aviso"><span>Mostrando só quem está <b>sem RH responsável</b> (${semRh}).</span><button class="btn btn-pequeno btn-primario" data-direcionar>Direcionar para um RH</button><button class="btn-link" data-ver-todos>Voltar a ver todos</button></div>` : '';
+      // vaga escolhida no filtro: quanto ainda falta contratar nela (a conta única do Store, a mesma da tela Vagas)
+      const vSel = vagaId && vagaId !== '(sem)' ? vagaRapida(vagaId) : null;
+      if (vSel) {
+        const s = Store.saldoVaga(vSel);
+        const partes = s.partes.length > 1 || (s.locais.pedidas && s.moveis.pedidas)
+          ? s.partes.filter(p => p.faltam).map(p => `${UI.esc(p.distrito ? p.distrito.nome : 'sem distrito')}: ${[p.faltamLoc && qtd(p.faltamLoc, 'local', 'locais'), p.faltamMov && qtd(p.faltamMov, 'móvel', 'móveis')].filter(Boolean).join(' e ')}`) : [];
+        const prazoV = vSel.dataNecessidade ? ` · precisa até ${RH.fmtDia(vSel.dataNecessidade)}${vSel.atrasada ? ' (atrasada)' : ''}` : '';
+        q('#cd-aviso').innerHTML += `<div class="cd-aviso cd-vaga-saldo"><span><b>${UI.esc(vSel.titulo)}</b>: ${vSel.contagemCarregada ? `${Store.textoSaldo(s)}${s.faltam ? (s.pedidas === 1 ? ' pessoa' : ' pessoas') : ''}` : `${qtd(s.pedidas, 'pessoa pedida', 'pessoas pedidas')} <span class="muted">(contando os admitidos…)</span>`}${vSel.contagemCarregada && partes.length ? ` (${partes.join(' · ')})` : ''}${prazoV}</span></div>`;
+      }
+      // RH sem vaga escolhida no filtro: as vagas dele com quanto pede e quanto falta (clicar filtra pela vaga)
+      if (!vSel && !veTudo && vagaId !== '(sem)') {
+        const minhas = vagasProjeto().filter(v => Store.vagaNoPedido(v) && Store.saldoVaga(v).pedidas);
+        if (minhas.length) q('#cd-aviso').innerHTML += `<div class="cd-aviso cd-vaga-saldo cd-minhas-vagas"><span>${minhas.length === 1 ? 'Sua vaga' : 'Suas vagas'}:</span>${minhas.slice(0, 6).map(v => { const s = Store.saldoVaga(v);
+          return `<button type="button" class="cd-vaga-chip ${v.contagemCarregada && !s.faltam ? 'ok' : ''}" data-vaga-ir="${v.id}" title="Ver só os candidatos desta vaga">${UI.esc(rotuloVaga(v))}: <b>${v.contagemCarregada ? UI.esc(Store.textoSaldo(s)) : qtd(s.pedidas, 'pedida', 'pedidas') + ' (contando…)'}</b></button>`; }).join('')}${minhas.length > 6 ? `<span class="muted small">+${minhas.length - 6} no filtro Vaga</span>` : ''}</div>`;
+      }
       if (!linhas.length) {
-        q('#cd-corpo').innerHTML = `<div class="vazio cd-vazio">Ainda não há candidatos neste projeto.${podeEditar && veTudo ? '<br>Clique em <b>Importar planilha</b> para trazer as respostas do formulário, ou em <b>+ Novo candidato</b> para cadastrar um.' : podeEditar ? '<br>Quando o administrador direcionar candidatos para você, eles aparecem aqui. Para cadastrar um, clique em <b>+ Novo candidato</b>.' : ''}</div>`;
+        // sem ninguém ainda: mostra as vagas abertas com o que falta e o atalho para cadastrar já na vaga
+        const abertasV = podeEditar ? vagasProjeto().filter(v => Store.vagaNoPedido(v) && !['preenchida'].includes(v.status)) : [];
+        q('#cd-corpo').innerHTML = `<div class="vazio cd-vazio">Ainda não há candidatos neste projeto.${podeEditar && veTudo ? '<br>Clique em <b>Importar planilha</b> para trazer as respostas do formulário, ou em <b>+ Novo candidato</b> para cadastrar um.' : podeEditar ? '<br>Divulgou a vaga e alguém respondeu? Cadastre a pessoa em <b>+ Novo candidato</b>. Quem o administrador direcionar para você também aparece aqui.' : ''}
+          ${abertasV.length ? `<div class="cd-vazio-vagas">${abertasV.slice(0, 8).map(v => { const s = Store.saldoVaga(v); return `<div class="cd-vazio-vaga"><span><b>${UI.esc(rotuloVaga(v))}</b> · ${v.contagemCarregada ? UI.esc(Store.textoSaldo(s)) : qtd(s.pedidas, 'pessoa pedida', 'pessoas pedidas')}</span><button type="button" class="btn btn-pequeno btn-primario" data-novo-vaga="${v.id}">+ Novo candidato nesta vaga</button></div>`; }).join('')}</div>` : ''}</div>`;
         return;
       }
       // faixa do dia: o que pede atenção hoje (clique leva à agenda)
@@ -782,8 +848,11 @@ Paginas.candidatos = {
       const visiveis = mostrarDom ? dias : dias.slice(0, 6);
       const COR = { aprovado: 'ok', reprovado: 'ruim', faltou: 'ruim', aguardando: 'meio' };
       const evento = p => {
-        const e = p.entrevista, res = e.resultado || 'aguardando';
-        const passou = e.data < hoje && res === 'aguardando' && emAndamento(p);
+        const e = p.entrevista;
+        // já passou da entrevista (Documentação ou admitido) sem resultado gravado: foi aprovado (atalho ou arraste antigos)
+        const depois = p.situacao === 'admitido' || (emAndamento(p) && ORDEM.indexOf(p.etapa) > ORDEM.indexOf('entrevista'));
+        const res = (e.resultado || 'aguardando') === 'aguardando' && depois ? 'aprovado' : (e.resultado || 'aguardando');
+        const passou = p.etapa === 'entrevista' && e.data < hoje && res === 'aguardando' && emAndamento(p);
         const conf = conflitoDe(p);
         return `<button type="button" class="cd-ag-ev cd-ag-${COR[res]}${passou ? ' cd-ag-atraso' : ''}${conf ? ' cd-ag-conf' : ''}" data-id="${p.id}" title="${conf ? 'Mesmo horário que ' + UI.esc(conf.pessoa.nome) + '. ' : ''}Abrir a entrevista de ${UI.esc(p.pessoa.nome)}${e.local ? ' · ' + UI.esc(e.local) : ''}">
           <span class="cd-ag-hora">${e.hora || 'sem hora'}${e.formato ? ' · ' + FORMATOS[e.formato] : ''}${conf ? ' · <em class="cd-ag-conf-tx">conflito</em>' : ''}</span>
@@ -814,7 +883,8 @@ Paginas.candidatos = {
 
     // ---------- QUADRO: cartões por etapa ----------
     const DICAS = { triagem: 'Candidaturas recebidas. Ligue, confira o perfil e decida quem segue.', entrevista: 'Agendados ou entrevistados. Aprovou? Avance para a documentação.',
-      documentos: 'Aprovados: documentos do cargo, ASO, treinamento e chegada.', admitido: 'Contratados nos últimos 7 dias. A lista completa fica em Contratações.' };
+      documentos: 'Aprovados: documentos do cargo, ASO (exame admissional), treinamento e chegada.',
+      admitido: 'Contratados nos últimos 7 dias. ' + (Store.pode(eu, 'cadastro') ? 'A lista completa fica em Contratações.' : 'Para ver todos, use a Lista → Admitidos.') };
     // Cartão: nome; tipo · cargo · km; rota numa linha; na Documentação a barra dos documentos e os três selos;
     // embaixo o RH (iniciais), UMA ação principal com texto e o menu ⋯ com o resto. Borda esquerda: verde = pronta, vermelha = barrada.
     const iniciais = nome => String(nome || '').trim().split(/\s+/).filter(Boolean).map((x, i, a) => i === 0 || i === a.length - 1 ? x[0] : '').join('').toUpperCase().slice(0, 2);
@@ -853,9 +923,9 @@ Paginas.candidatos = {
         doc = `<div class="cd-doc" data-acao="docs" title="${din.completa ? 'Todos os documentos entregues' : UI.esc('Falta: ' + din.pendentes.map(d => d.nome + (d.estado === 'recusado' ? ' (recusado)' : '')).join(', '))}">
             <div class="cd-doc-barra cd-doc-${cd}"><i style="width:${din.total ? Math.round(100 * feitos / din.total) : 0}%"></i></div>
             <div class="cd-chips">
-              <button type="button" class="cd-chip cd-chip-${cd}" data-acao="docs">Docs ${feitos}/${din.total}</button>
-              <button type="button" class="cd-chip cd-chip-${classeEstado('aso', p.aso)}" data-acao="docs">ASO ${ASO[p.aso].toLowerCase()}</button>
-              <button type="button" class="cd-chip cd-chip-${classeEstado('treinamento', p.treinamento)}" data-acao="docs">Treinamento ${TRE[p.treinamento].toLowerCase()}</button>
+              <button type="button" class="cd-chip cd-chip-${cd}" data-acao="docs" title="Documentos entregues: ${feitos} de ${din.total}. Clique para conferir">Docs ${feitos}/${din.total}</button>
+              <button type="button" class="cd-chip cd-chip-${classeEstado('aso', p.aso)}" data-acao="docs" title="ASO é o exame médico admissional, obrigatório para contratar. Situação: ${ASO[p.aso].toLowerCase()}">ASO ${ASO[p.aso].toLowerCase()}</button>
+              <button type="button" class="cd-chip cd-chip-${classeEstado('treinamento', p.treinamento)}" data-acao="docs" title="Treinamento antes de começar no campo. Situação: ${TRE[p.treinamento].toLowerCase()}">Treinamento ${TRE[p.treinamento].toLowerCase()}</button>
               ${p.chegada_data ? `<span class="cd-chega">Chega ${RH.fmtDia(p.chegada_data)}</span>` : ''}
             </div></div>${chegadaHtml(p)}`;
       }
@@ -1190,6 +1260,19 @@ Paginas.candidatos = {
       }
       if (veTudo) Store.definirContagemVagas(cont);   // só quem vê todos tem a contagem completa
     }
+    // contagem do banco (conta todos os RHs, vale para qualquer perfil): busca de novo e redesenha;
+    // com uma janela aberta, só guarda e redesenha quando ela fechar. Chamar depois de admitir, desfazer, mudar destino etc.
+    let recontando = 0;
+    function recontarVagas() {
+      if (typeof Nuvem === 'undefined' || !Nuvem.rh || !Nuvem.rh.contagemVagas) return Promise.resolve();
+      const pid = projetoId, n = ++recontando;
+      return Nuvem.rh.contagemVagas(pid).then(m => {
+        if (pid !== projetoId || n !== recontando) return;   // trocou de projeto ou veio uma contagem mais nova
+        Store.definirContagemVagas(m);
+        if (!ativo) return;
+        if (document.querySelector('.modal-overlay')) pendenteRedesenho = true; else desenhar();
+      }).catch(() => { /* sem a função no banco: fica a contagem local */ });
+    }
     function desenharPorRh() {
       contarVagas();
       const b = base({ semAnalista: true });
@@ -1302,13 +1385,49 @@ Paginas.candidatos = {
       g('#ag-msg').addEventListener('input', () => { msgMexida = true; });
       atualizar();
     }
+    // Resultado da entrevista em um clique (antes abria a ficha inteira e passava por 3 janelas):
+    // Aprovado → já pergunta onde vai trabalhar; Reprovado → motivo; Não compareceu → remarcar.
+    function resultadoRapido(p) {
+      const e = p.entrevista || {};
+      const m = UI.modal({ titulo: `Resultado da entrevista de ${p.pessoa.nome}`, largura: '480px',
+        corpo: `<p class="muted" style="margin-top:0">${e.data ? `Entrevista de ${RH.fmtDia(e.data)}${e.hora ? ' às ' + UI.esc(e.hora) : ''}${p.cargo ? ' · ' + UI.esc(p.cargo) : ''}.` : 'Entrevista sem data marcada.'} Como foi?</p>
+          <div class="cd-res-rapido">
+            <button type="button" class="btn btn-primario" data-res="aprovado">Aprovado <span>vai para a Documentação</span></button>
+            <button type="button" class="btn" data-res="reprovado">Reprovado <span>sai do processo, com o motivo</span></button>
+            <button type="button" class="btn" data-res="faltou">Não compareceu <span>marcar outra data</span></button>
+          </div>
+          <p class="muted small" style="margin-bottom:0">Quer anotar como foi a conversa ou dar estrelas? Use <button type="button" class="btn-link" data-res="ficha">Abrir a ficha</button>.</p>`,
+        botoes: [{ texto: 'Cancelar' }] });
+      m.corpo.addEventListener('click', async ev => {
+        const b = ev.target.closest('[data-res]'); if (!b) return;
+        const r = b.dataset.res; m.fechar();
+        await new Promise(ok => setTimeout(ok, 0));   // a próxima janela abre depois que esta fechou
+        if (r === 'ficha') return formulario(p, 'entrevista');
+        if (r === 'aprovado') return enquadrar(p);   // enquadrar grava o resultado "aprovado" junto com a etapa
+        if (r === 'reprovado') return naoSeguiu(p, 'Reprovado na entrevista');
+        // não compareceu: grava a falta e já abre o reagendamento
+        if (await gravar(p, { entrevista: { ...e, resultado: 'faltou', entrevistador: e.entrevistador || eu.nome } }, null)) {
+          anotarAuto(p, 'Resultado da entrevista: Não compareceu.');
+          agendar(p, true);
+        }
+      });
+    }
     // Enquadrar: aprovado na entrevista, a pessoa vai para a Documentação e aqui se define a vaga e onde vai trabalhar,
     // olhando quanto cada distrito da vaga ainda precisa (locais e móveis) e a distância de onde ela mora.
     // peças do enquadrar, usadas por uma pessoa (enquadrar) e por várias de uma vez (enquadrarLote)
     const falta = (x, t) => Math.max(0, t === 'MOVEL' ? x.moveis - x.admMov : x.locais - x.admLoc);
     const saldoVaga = v => v.porDistrito.length ? v.porDistrito.reduce((a, x) => a + falta(x, 'LOCAL') + falta(x, 'MOVEL'), 0) : Math.max(0, v.quantidade - (v.admitidos || 0));
-    const vagasParaEnquadrar = p => vagasProjeto().filter(v => !['preenchida', 'cancelada', 'recusada'].includes(v.status) || v.id === p.vaga_id);
-    const vagaInicial = (p, vagasAb) => p.vaga_id && vagasAb.some(v => v.id === p.vaga_id) ? p.vaga_id : (vagasAb.find(v => Store.normalizar(v.titulo) === Store.normalizar(p.cargo || '')) || {}).id || '';
+    // as vagas do RH em aberto, mais a vaga atual da pessoa (mesmo de outro RH: senão a escolha voltava para "Sem vaga")
+    const vagasParaEnquadrar = p => { const minhas = new Set(vagasProjeto().map(v => v.id));
+      return vagasLeitura().filter(v => (p && v.id === p.vaga_id) || (minhas.has(v.id) && !['preenchida', 'cancelada', 'recusada'].includes(v.status))); };
+    // vaga já escolhida; senão a de mesmo cargo; senão, havendo uma vaga só com lugar, ela (antes ficava "Sem vaga" e a admissão não contava)
+    const vagaInicial = (p, vagasAb) => p.vaga_id && vagasAb.some(v => v.id === p.vaga_id) ? p.vaga_id
+      : (vagasAb.find(v => Store.normalizar(v.titulo) === Store.normalizar(p.cargo || '')) || {}).id
+      || (vagasAb.filter(v => saldoVaga(v) > 0).length === 1 ? vagasAb.find(v => saldoVaga(v) > 0).id : '');
+    // passou da Entrevista para a Documentação (atalho, arraste ou "Definir depois"): grava o resultado "aprovado" junto,
+    // senão a Agenda mostra a entrevista como "Sem resultado"
+    const aprovadoNaEntrevista = p => p.etapa === 'entrevista' && ((p.entrevista || {}).resultado || 'aguardando') !== 'aprovado'
+      ? { entrevista: { ...(p.entrevista || {}), resultado: 'aprovado', entrevistador: (p.entrevista || {}).entrevistador || eu.nome } } : {};
     // distritos possíveis (os da vaga, ou todos do projeto) do mais perto ao mais longe de onde a pessoa mora, e o sugerido:
     // o mais perto que ainda precisa de gente do tipo que a distância indica (usados: o que outros do mesmo lote já ocuparam)
     function opcoesEnquadrar(p, vg, usados = {}) {
@@ -1333,14 +1452,16 @@ Paginas.candidatos = {
             <label>Tipo<select id="en-tipo"><option value="LOCAL">Local (mora na região)</option><option value="MOVEL">Móvel (vem de fora)</option></select></label>
             <div class="cd-sugestao" id="en-sug" style="grid-column:1/-1"></div>
           </div>`,
-        botoes: [{ texto: 'Cancelar' }, { texto: 'Definir depois', classe: 'btn-secundario', acao: async () => { await gravar(p, Object.assign({ etapa: 'documentos' }, emAndamento(p) ? {} : { situacao: 'em_andamento' }), `${p.pessoa.nome}: Documentação (destino a definir).`, { desfazer: true }); } },
+        botoes: [{ texto: 'Cancelar' }, { texto: 'Definir depois', classe: 'btn-secundario', acao: async () => { await gravar(p, Object.assign({ etapa: 'documentos' }, aprovadoNaEntrevista(p), emAndamento(p) ? {} : { situacao: 'em_andamento' }), `${p.pessoa.nome}: Documentação (destino a definir).`, { desfazer: true }); } },
           { texto: 'Ir para a Documentação', classe: 'btn-primario', acao: async md => {
             const g = s => md.corpo.querySelector(s), vg = vagaDe(g('#en-vaga').value), dId = g('#en-dist').value || null;
             const r = dId && origem ? Store.distritoMaisProximo(origem, [dId]) : null;
-            const campos = { etapa: 'documentos', vaga_id: vg ? vg.id : null, distrito_id: dId, tipo: g('#en-tipo').value, distancia_km: r ? Math.round(r.km * 10) / 10 : null };
+            const campos = Object.assign({ etapa: 'documentos', vaga_id: vg ? vg.id : null, distrito_id: dId, tipo: g('#en-tipo').value, distancia_km: r ? Math.round(r.km * 10) / 10 : null }, aprovadoNaEntrevista(p));
             if (vg && !p.cargo) campos.cargo = vg.titulo;
             if (!emAndamento(p)) campos.situacao = 'em_andamento';
+            if (!vg && vagasAb.length && !await UI.confirmar(`${p.pessoa.nome} vai para a Documentação sem vaga. Sem vaga, a pessoa não conta no "faltam" de nenhuma vaga, nem quando for admitida. Seguir assim mesmo?`, { titulo: 'Sem vaga', textoOk: 'Seguir sem vaga' })) return false;
             if (!await gravar(p, campos, `${p.pessoa.nome}: Documentação${dId ? ' · ' + Store.distrito(dId).nome : ''}.`, { desfazer: true })) return false;
+            recontarVagas();
           } }] });
       const g = s => m.corpo.querySelector(s);
       let mexeuTipo = false;
@@ -1388,12 +1509,12 @@ Paginas.candidatos = {
           let ok = 0; const erros = [];
           for (const o of escolhas) {
             const p = o.p, vg = vagaDe(o.vagaId), dId = o.dId || null, r = dId && p.pessoa.cidade_origem_id ? Store.distritoMaisProximo(p.pessoa.cidade_origem_id, [dId]) : null;
-            const campos = { etapa: 'documentos', vaga_id: vg ? vg.id : null, distrito_id: dId, tipo: o.tipo, distancia_km: r ? Math.round(r.km * 10) / 10 : null };
+            const campos = Object.assign({ etapa: 'documentos', vaga_id: vg ? vg.id : null, distrito_id: dId, tipo: o.tipo, distancia_km: r ? Math.round(r.km * 10) / 10 : null }, aprovadoNaEntrevista(p));
             if (vg && !p.cargo) campos.cargo = vg.titulo;
             try { await Nuvem.rh.atualizar(p.id, campos); Object.assign(p, campos); ok++; }
             catch (err) { erros.push(`${p.pessoa.nome}: ${err.message}`); }
           }
-          marcados.clear(); desenhar();
+          marcados.clear(); desenhar(); recontarVagas();
           if (ok) UI.toast(`${qtd(ok, 'pessoa foi', 'pessoas foram')} para a Documentação.`, 'sucesso', 4000);
           if (erros.length) UI.toast(`Não foi possível mover: ${erros.join(' · ')}`, 'erro', 9000);
         } }] });
@@ -1517,9 +1638,10 @@ Paginas.candidatos = {
         return;
       }
       const origem = cidade(p.pessoa.cidade_origem_id);
-      const vg = vagaDe(p.vaga_id), parte = vg && vg.porDistrito.find(x => x.distrito.id === p.distrito_id);
-      const cheio = parte ? (p.tipo === 'MOVEL' ? parte.admMov >= parte.moveis : parte.admLoc >= parte.locais) : vg ? vg.admitidos >= vg.quantidade : false;
-      const avisoVaga = !vg ? ' Atenção: esta pessoa não está ligada a nenhuma vaga.' : cheio ? ` Atenção: a vaga "${vg.titulo}" já completou o que pediu${parte ? ` de ${p.tipo === 'MOVEL' ? 'móveis' : 'locais'} em ${parte.distrito.nome}` : ''}; esta admissão passa do pedido.` : '';
+      // vaga cheia, distrito fora da vaga ou tipo não pedido já travam em bloqueios() (a mesma regra do banco)
+      const vg = vagaDe(p.vaga_id);
+      const semVaga = !p.vaga_id;
+      const saldoAntes = vg && vg.contagemCarregada ? Store.saldoVaga(vg) : null;
       // cidade onde vai trabalhar: escolhida aqui entre as cidades do distrito (antes ia sempre para o polo, às vezes a cidade errada)
       const dist = p.distrito_id ? Store.distrito(p.distrito_id) : null;
       const mapaCid = new Map();
@@ -1531,18 +1653,22 @@ Paginas.candidatos = {
       const atuId = await new Promise(resolve => {
         let r = null;
         UI.modal({ titulo: 'Confirmar admissão', largura: '500px', fecharAoClicarFora: true, aoFechar: () => resolve(r),
-          corpo: `<p style="margin-top:0">Admitir <b>${UI.esc(p.pessoa.nome)}</b>? Documentos, ASO e treinamento estão concluídos.${UI.esc(avisoVaga)}</p>
+          corpo: `<p style="margin-top:0">Admitir <b>${UI.esc(p.pessoa.nome)}</b>? Documentos, ASO e treinamento estão concluídos.</p>
+            ${semVaga ? `<div class="caixa caixa-aviso" style="margin-top:0"><b>Esta pessoa não está ligada a nenhuma vaga.</b> A admissão não vai descontar de nenhuma vaga: o "faltam" das vagas continua igual. Para contar numa vaga, cancele, abra a ficha e escolha a vaga.</div>`
+              : vg && saldoAntes && saldoAntes.pedidas ? `<p class="muted small">Vaga <b>${UI.esc(vg.titulo)}</b>: hoje ${UI.esc(Store.textoSaldo(saldoAntes))}. Depois desta admissão, ${saldoAntes.faltam - 1 > 0 ? (saldoAntes.faltam - 1 === 1 ? 'falta 1' : `faltam ${saldoAntes.faltam - 1}`) : 'a vaga fica completa'}.</p>` : ''}
             <label>Cidade onde vai trabalhar${dist ? ` <span class="muted small">(cidades do distrito ${UI.esc(dist.nome)})</span>` : ''}<select id="ad-cidade">${cidadesTrab.map(c => `<option value="${c.id}" ${c.id === selIni ? 'selected' : ''}>${UI.esc(c.nome)}/${c.uf}${polo && c.id === polo.id ? ' (polo do distrito)' : ''}</option>`).join('')}</select></label>
-            <p class="muted small" style="margin-bottom:0">A contratação (${UI.esc(origem.nome)} → cidade escolhida, ${UI.esc(UI.rotuloTipo(p.tipo))}) entra no mapa e nos relatórios.</p>`,
+            <p class="muted small" style="margin-bottom:0">A contratação (${UI.esc(origem.nome)} → cidade escolhida, ${UI.esc(UI.rotuloTipo(p.tipo))}) entra no mapa${Store.pode(eu, 'relatorios') ? ' e nos relatórios' : ''}.</p>`,
           botoes: [{ texto: 'Cancelar' }, { texto: 'Admitir', classe: 'btn-primario', acao: md => { const v2 = md.corpo.querySelector('#ad-cidade').value; if (!v2) throw new Error('Escolha a cidade onde a pessoa vai trabalhar.'); r = v2; } }] });
       });
       const atu = atuId && cidade(atuId); if (!atu) return;
       try {
         // o banco confere tudo de novo e cria a contratação junto (não existe admissão sem contratação, nem o contrário)
         const reg = await Nuvem.rh.admitir(p.id, atu.id, p.tipo === 'MOVEL' ? (p.base_id && cidade(p.base_id) ? p.base_id : atu.id) : atu.id);
-        Object.assign(p, { situacao: 'admitido', admitido_em: (reg && reg.admitidoEm) || RH.hoje(), registro_id: reg && reg.id }); desenhar();
-        UI.toast(`${p.pessoa.nome} admitido. A contratação já está no mapa.`, 'sucesso');
-      } catch (err) { UI.toast(err.message, 'erro', 9000); }
+        Object.assign(p, { situacao: 'admitido', admitido_em: (reg && reg.admitidoEm) || RH.hoje(), registro_id: reg && reg.id });
+        contarVagas(); desenhar();
+        recontarVagas();   // o "faltam" da vaga cai na hora para todos os perfis (a contagem do banco conta todos os RHs)
+        UI.toast(`${p.pessoa.nome} admitido. A contratação já está no mapa.${semVaga ? ' Ela não desconta de nenhuma vaga.' : ''}`, 'sucesso');
+      } catch (err) { UI.toast(err.message, 'erro', 9000); recontarVagas(); }
     }
     function desfazerAdmissao(p) {
       UI.modal({ titulo: `Desfazer a admissão de ${p.pessoa.nome}`, largura: '480px',
@@ -1603,7 +1729,8 @@ Paginas.candidatos = {
     });
     q('#cd-corpo').addEventListener('click', e => {
       if (e.target.closest('[data-direcionar]')) { e.stopPropagation(); return direcionar(); }
-      const cm = e.target.closest('.cd-col-sel [data-col]'); if (cm) { colMob = cm.dataset.col; return desenhar(); }
+      const nv = e.target.closest('[data-novo-vaga]'); if (nv) { vagaId = nv.dataset.novoVaga; guardar('maparh:cand-vaga', vagaId); desenhar(); return void formulario(null); }
+      const cm =e.target.closest('.cd-col-sel [data-col]'); if (cm) { colMob = cm.dataset.col; return desenhar(); }
       if (e.target.closest('[data-recarregar]')) { q('#cd-corpo').innerHTML = '<div class="vazio">Carregando…</div>'; return carregar(); }
       if (e.target.closest('[data-limpar]')) { vagaId = ''; distritoId = ''; analista = ''; busca = ''; pend = ''; q('#cd-busca').value = ''; guardar('maparh:cand-vaga', ''); return desenhar(); }
       if (e.target.closest('[data-ver-prontos]')) { e.stopPropagation(); seg = 'documentos'; pend = 'prontas'; return mudarVista('lista'); }
@@ -1622,7 +1749,10 @@ Paginas.candidatos = {
       if (mk) { e.stopPropagation(); if (mk.dataset.marca === '*') { const ids = daLista().slice(0, verMais.lista || 50).map(p => p.id); const todos = ids.every(i => marcados.has(i)); ids.forEach(i => todos ? marcados.delete(i) : marcados.add(i)); } else if (marcados.has(mk.dataset.marca)) marcados.delete(mk.dataset.marca); else marcados.add(mk.dataset.marca); return desenhar(); }
       const lote = e.target.closest('[data-lote]'); if (lote) return emLote(lote.dataset.lote);
       const ag = e.target.closest('[data-ag]'); if (ag) { semanaAg = ag.dataset.ag === 'hoje' ? null : somarDias(semanaAg, +ag.dataset.ag); return desenhar(); }
-      const ev = e.target.closest('.cd-ag-ev, .cd-ag-chip'); if (ev) { const pe = linhas.find(x => x.id === ev.dataset.id); if (pe) formulario(pe, 'entrevista'); return; }
+      const ev = e.target.closest('.cd-ag-ev, .cd-ag-chip'); if (ev) { const pe = linhas.find(x => x.id === ev.dataset.id); if (!pe) return;
+        // entrevista de hoje ou que já passou sem resultado: abre direto a escolha do resultado
+        const en = pe.entrevista || {};
+        if (podeEditar && naEtapa(pe, 'entrevista') && en.data && en.data <= RH.hoje() && (en.resultado || 'aguardando') === 'aguardando') resultadoRapido(pe); else formulario(pe, 'entrevista'); return; }
       const rh = e.target.closest('[data-rh-nome]');
       if (rh) { analista = rh.closest('[data-rh]').dataset.rh; mudarVista('quadro'); return; }
       const b = e.target.closest('[data-acao]'), p = pessoaDe(e.target);
@@ -1635,7 +1765,7 @@ Paginas.candidatos = {
       const a = b.dataset.acao;
       if (a === 'editar') formulario(p); else if (a === 'docs') documentos(p); else if (a === 'avancar') avancar(p); else if (a === 'voltar') voltar(p);
       else if (a === 'mensagem') mandarMensagem(p); else if (a === 'contato') mandarMensagem(p, 'triagem');
-      else if (a === 'agendar') agendar(p, false); else if (a === 'remarcar') agendar(p, true); else if (a === 'resultado') formulario(p, 'entrevista');
+      else if (a === 'agendar') agendar(p, false); else if (a === 'remarcar') agendar(p, true); else if (a === 'resultado') resultadoRapido(p);
       else if (a === 'avancar-direto') enquadrar(p);
       else if (a === 'nao-atendeu') { anotarAuto(p, NAO_ATENDEU).then(() => { desenhar(); UI.toast(`${p.pessoa.nome}: ${tentativas(p)}ª tentativa sem resposta anotada.`, 'sucesso', 3000); }); }
       else if (a === 'cobrar') mandarMensagem(p, 'cobrar'); else if (a === 'nao-respondeu') naoSeguiu(p, MOTIVO_SEM_RESPOSTA);
@@ -1654,12 +1784,16 @@ Paginas.candidatos = {
     q('#cd-corpo').addEventListener('change', async e => {
       const s = e.target.closest('select[data-campo]'), p = s && pessoaDe(s); if (!p) return;
       const campo = s.dataset.campo, antes = p[campo];
-      if (await gravar(p, { [campo]: s.value }) && ['reprovado', 'inapto'].includes(s.value) && antes !== s.value) encerrar(p, true);
+      const ok = await gravar(p, { [campo]: s.value });
+      if (ok && ['reprovado', 'inapto'].includes(s.value) && antes !== s.value) encerrar(p, true);
+      // ASO Apto na Lista: o documento "Exame admissional" também fica entregue
+      else if (ok && campo === 'aso') { const mp = mapaDe(p); if (asoCobreExame(mp, s.value)) { try { await salvarDocs(p, mp); } catch (err) { /* salvarDocs já avisou */ } } }
     });
     q('#cd-aviso').addEventListener('click', e => {
       if (e.target.closest('[data-direcionar]')) direcionar();
       else if (e.target.closest('[data-ver-sem]')) { analista = '(sem)'; desenhar(); }
       else if (e.target.closest('[data-ver-todos]')) { analista = ''; desenhar(); }
+      else if (e.target.closest('[data-vaga-ir]')) { vagaId = e.target.closest('[data-vaga-ir]').dataset.vagaIr; guardar('maparh:cand-vaga', vagaId); desenhar(); }
     });
 
     // ---------- ficha: uma janela só ----------
@@ -1677,6 +1811,8 @@ Paginas.candidatos = {
     const semFalta = d => d && typeof d === 'object' ? Object.fromEntries(Object.entries(d).filter(([, e]) => e !== 'falta')) : d;
     const soMudou = (novo, antigo) => Object.fromEntries(Object.entries(novo).filter(([k, val]) => k === 'id'
       || (k === 'documentos' ? comparavel(semFalta(val)) !== comparavel(semFalta(antigo && antigo[k])) : comparavel(val) !== comparavel(antigo ? antigo[k] : null))));
+    // CPF que já tem cadastro que este RH não enxerga (outra safra, outro RH ou importado sem RH): diz exatamente o que fazer
+    const MSG_CPF_DE_OUTRO = 'Esta pessoa já tem cadastro no sistema (de outra safra ou de outro RH), por isso você não consegue cadastrá-la. Peça ao administrador para cadastrá-la na sua vaga: em + Novo candidato, com este mesmo CPF e você como RH responsável.';
     function formulario(p, abaIni = null) {
       const pe = p ? p.pessoa : {};
       // retrato do que a ficha abriu (para mandar só o que mudou) e a versão lida
@@ -1686,8 +1822,11 @@ Paginas.candidatos = {
       const ufs = Store.ufsProjeto(projeto());
       const co = cidade(pe.cidade_origem_id), ca = p ? cidade(p.cidade_atuacao_id) : null, cb = p ? cidade(p.base_id) : null;
       const v = x => UI.esc(x == null ? '' : x);
+      // a vaga atual da pessoa entra mesmo sendo de outro RH (senão a ficha salvava "Sem vaga" sem ninguém pedir)
       const vagas = vagasProjeto().filter(x => !['preenchida', 'cancelada'].includes(x.status) || (p && p.vaga_id === x.id));
-      const vagaIni = p ? (p.vaga_id || '') : (vagaId && vagaId !== '(sem)' ? vagaId : '');
+      if (p && p.vaga_id && !vagas.some(x => x.id === p.vaga_id) && vagaDe(p.vaga_id)) vagas.push(vagaDe(p.vaga_id));
+      // cadastro novo: a vaga do filtro; sem filtro e com uma vaga aberta só, já vem ela (sem vaga a pessoa não conta em vaga nenhuma)
+      const vagaIni = p ? (p.vaga_id || '') : (vagaId && vagaId !== '(sem)' ? vagaId : vagas.length === 1 ? vagas[0].id : '');
       const etapaIni = p ? p.etapa : 'triagem';
       const rhIni = p ? (p.analista_login || '') : (veTudo ? ((vagaDe(vagaIni) || {}).recrutadorLogin || '') : eu.login);
       const nomeSolto = p && !p.analista_login && p.analista ? p.analista : '';
@@ -1735,7 +1874,7 @@ Paginas.candidatos = {
           <div class="pre-form-titulo">Quem é</div>
           <div class="form-linha">
             <label style="grid-column:1/-1">Nome completo<input id="f-nome" value="${v(pe.nome)}"></label>
-            <label>CPF<input id="f-cpf" inputmode="numeric" placeholder="Pode ficar em branco até a documentação" value="${pe.cpf ? RH.fmtCPF(pe.cpf) : ''}" ${p && pe.cpf && !(eu.perfil === 'admin' && !adm) ? 'disabled title="Só o administrador corrige um CPF já informado"' : ''}><span class="muted small" id="f-cpf-info"></span></label>
+            <label>CPF<input id="f-cpf" inputmode="numeric" placeholder="Pode ficar em branco até a documentação" value="${pe.cpf ? RH.fmtCPF(pe.cpf) : ''}" ${p && pe.cpf && !(eu.perfil === 'admin' && !adm) ? 'disabled title="Só o administrador corrige um CPF já informado"' : ''}><span class="muted small" id="f-cpf-info">${p && pe.cpf && !adm && eu.perfil !== 'admin' ? 'Só o administrador corrige um CPF já informado.' : ''}</span></label>
             <label>Telefone / WhatsApp<input id="f-tel" value="${v(pe.telefone)}" placeholder="(54) 99999-9999"></label>
             <label>Cidade onde mora<input id="f-origem" placeholder="Digite e escolha" value="${co ? v(co.nome) : ''}" data-cidade-id="${co ? co.id : ''}"></label>
             <label>Estado<select id="f-uf">${UI.opcoesUF(co ? co.uf : (projeto().uf || ''))}</select></label>
@@ -1757,8 +1896,8 @@ Paginas.candidatos = {
             <label>Tipo<select id="f-tipo"><option value="LOCAL" ${!p || p.tipo === 'LOCAL' ? 'selected' : ''}>Local (mora na região)</option><option value="MOVEL" ${p && p.tipo === 'MOVEL' ? 'selected' : ''}>Móvel (vem de fora)</option></select></label>
             <div class="cd-sugestao" id="f-sugestao" style="grid-column:1/-1" hidden></div>
             <label>Cidade onde vai trabalhar<input id="f-atuacao" placeholder="Opcional: sem ela vale a cidade polo do distrito" value="${ca ? v(ca.nome) : ''}" data-cidade-id="${ca ? ca.id : ''}"></label>
-            <label id="f-base-wrap" ${p && p.tipo === 'MOVEL' ? '' : 'hidden'}>Base de contratação<input id="f-base" placeholder="Vazio = a cidade de trabalho" value="${cb ? v(cb.nome) : ''}" data-cidade-id="${cb ? cb.id : ''}"></label>
-            <label>Unidade<input id="f-unidade" value="${v(p && p.unidade)}"></label>
+            <label id="f-base-wrap" ${p && p.tipo === 'MOVEL' ? '' : 'hidden'} title="Para quem vem de fora (móvel): a cidade de onde a empresa registra a contratação">Cidade-base da contratação (móvel)<input id="f-base" placeholder="Se ficar vazio, vale a cidade onde vai trabalhar" value="${cb ? v(cb.nome) : ''}" data-cidade-id="${cb ? cb.id : ''}"></label>
+            <label title="Opcional: a unidade, filial ou frente de trabalho onde a pessoa vai ficar">Unidade (opcional)<input id="f-unidade" value="${v(p && p.unidade)}" placeholder="Ex.: unidade ou frente de trabalho"></label>
             </div>
             <label style="grid-column:1/-1">Observação<textarea id="f-obs" rows="2" placeholder="Experiência, disponibilidade, quem indicou…">${v(p && p.observacao)}</textarea></label>
           </div>
@@ -1778,7 +1917,7 @@ Paginas.candidatos = {
           </div>
         </section>
         <section data-painel="docs" hidden>
-          <div class="doc-cab"><div class="doc-progresso"><div class="doc-barra"><i id="doc-barra"></i></div><span id="doc-resumo"></span>${somenteLeitura || eu.perfil !== 'admin' ? '' : '<button type="button" class="btn-link" id="doc-todos">Marcar todos como entregues</button>'}</div>
+          <div class="doc-cab"><div class="doc-progresso"><div class="doc-barra"><i id="doc-barra"></i></div><span id="doc-resumo"></span>${somenteLeitura ? '' : '<button type="button" class="btn-link" id="doc-todos" title="Marca como entregues todos os que ainda faltam (os recusados e os que não se aplicam ficam como estão)">Marcar todos como entregues</button>'}</div>
             <div class="doc-cargo" id="doc-cargo"></div></div>
           <div id="doc-lista"></div>
           ${somenteLeitura ? '' : '<div class="doc-novo"><input id="doc-outro" placeholder="Acrescentar documento só desta pessoa (ex.: certificado NR-33)"><button type="button" class="btn btn-pequeno" id="doc-add">Acrescentar</button></div>'}
@@ -1840,10 +1979,11 @@ Paginas.candidatos = {
         if (!p && cpf && !pessoaId) {
           let ex = null;
           try { ex = await Nuvem.rh.pessoaPorCPF(cpf); } catch (e) { /* segue: o banco avisa se repetir */ }
-          if (ex && ex.restrito) { cpfDeOutro = true; aba('dados'); throw new Error('Este CPF já está cadastrado com outro RH. Peça ao administrador para direcionar a pessoa para você.'); }
+          if (ex && ex.restrito) { cpfDeOutro = true; aba('dados'); throw new Error(MSG_CPF_DE_OUTRO); }
           if (ex && ex.id) pessoaId = ex.id;
         }
-        if (cpfDeOutro) { aba('dados'); throw new Error('Este CPF já está cadastrado com outro RH. Peça ao administrador para direcionar a pessoa para você.'); }
+        if (cpfDeOutro) { aba('dados'); throw new Error(MSG_CPF_DE_OUTRO); }
+        if (p && cpfRepetido && cpf && cpf !== RH.limparCPF(pe.cpf || '')) { aba('dados'); throw new Error(`Este CPF já é de ${cpfRepetido}. Apague o CPF desta ficha e continue pela ficha de ${cpfRepetido} (procure o CPF na busca). Se for outra pessoa, confira os números.`); }
         const nascV = g('#f-nasc').value;
         if (nascV && (nascV <= '1920-01-01' || nascV > RH.hoje())) { aba('dados'); throw new Error('Data de nascimento impossível. Confira.'); }
         if (!g('#f-nome').value.trim()) { aba('dados'); throw new Error('Informe o nome.'); }
@@ -1884,10 +2024,12 @@ Paginas.candidatos = {
         }
         if (p) {
           // documentos gravados junto, com a mesma conta da conferência (o cargo pode ter mudado agora)
+          asoCobreExame(mapa, pre.aso);
           const s = dinamicaDe({ documentos: { ...mapa }, cargo: pre.cargo });
           Object.assign(pre, { documentos: { ...mapa }, dinamica: s.completa ? 'ok' : 'pendente', documentos_pendentes: s.pendentes.map(d => (d.estado === 'recusado' ? 'recusado: ' : '') + d.nome).join('; ') || null });
         }
-        const barrouAgora = p && aberto && ((pre.aso === 'inapto' && p.aso !== 'inapto') || (pre.treinamento === 'reprovado' && p.treinamento !== 'reprovado'));
+        if (!p && !pre.vaga_id && vagas.length && !await UI.confirmar('Sem vaga, este candidato não conta para nenhuma vaga (nem quando for admitido). Cadastrar assim mesmo? Para ligar a uma vaga, clique em Voltar e escolha em "Vaga de interesse".', { titulo: 'Cadastrar sem vaga?', textoOk: 'Cadastrar sem vaga', textoCancelar: 'Voltar' })) return false;
+        const barrouAgora = p && aberto &&((pre.aso === 'inapto' && p.aso !== 'inapto') || (pre.treinamento === 'reprovado' && p.treinamento !== 'reprovado'));
         const entNova = pre.entrevista || {}, resMudou = p && aberto && entNova.resultado && entNova.resultado !== (entAntes.resultado || 'aguardando');
         // ficha que já existia: manda só o que mudou desde que abriu, com a versão lida (o banco recusa se outra pessoa mexeu depois)
         const preEnvio = p ? soMudou(pre, foto) : pre, pessoaEnvio = p && pessoa.id ? soMudou(pessoa, foto.pessoa) : pessoa;
@@ -1916,7 +2058,7 @@ Paginas.candidatos = {
           const nova = linhas.find(x => x.id === p.id);
           if (nova && entNova.resultado === 'aprovado') setTimeout(async () => { if (await UI.confirmar(`${nova.pessoa.nome} foi aprovado na entrevista. Avançar para a Documentação agora?`, { titulo: 'Próximo passo', textoOk: 'Avançar' })) enquadrar(nova); }, 0);
           else if (nova && entNova.resultado === 'reprovado') setTimeout(() => naoSeguiu(nova), 0);
-          else if (nova && entNova.resultado === 'faltou') UI.toast(`${nova.pessoa.nome} não compareceu. Marque uma nova data na Entrevista ou use "Não segue no processo".`, 'aviso', 7000);
+          else if (nova && entNova.resultado === 'faltou') setTimeout(() => agendar(nova, true), 0);   // já abre a nova data (ou Cancelar e "Não segue")
         }
       } });
       const m = UI.modal({ titulo: p ? pe.nome : 'Novo candidato', largura: '860px', corpo, botoes, fecharAoClicarFora: false,
@@ -1955,7 +2097,7 @@ Paginas.candidatos = {
           if (nova) formulario(nova, painelAtual); else UI.toast('Esta pessoa não está mais na sua lista (pode ter sido direcionada para outro RH).', 'aviso', 6000);
         });
       }
-      let cpfDeOutro = false;
+      let cpfDeOutro = false, cpfRepetido = '';   // cpfRepetido: nome de quem já tem este CPF (ficha que já existia)
       let destinoAberto = () => true, modoDestino = null;
       let pessoaId = p ? pe.id : null, mexeuDestino = !!(p && (p.distrito_id || p.tipo === 'MOVEL'));
 
@@ -2054,7 +2196,7 @@ Paginas.candidatos = {
       const SINAL = { falta: '', entregue: '&#10003;', recusado: '!', dispensado: '–' };
       const cobradosAgora = () => docsCobrados(g('#f-cargo').value.trim() || (p && p.cargo));
       const item = k => `<div class="doc-card doc-c-${mapa[k]}" data-doc="${UI.esc(k)}">
-          <div class="doc-card-topo"><span class="doc-sinal">${SINAL[mapa[k]]}</span><div><div class="doc-card-nome">${UI.esc(k)}</div><div class="doc-card-est">${ROT[mapa[k]]}</div></div></div>
+          <div class="doc-card-topo"><span class="doc-sinal">${SINAL[mapa[k]]}</span><div><div class="doc-card-nome">${UI.esc(k)}</div><div class="doc-card-est">${ROT[mapa[k]]}${ehExameAso(k) && mapa[k] === 'falta' ? ' · fica entregue sozinho quando o ASO for marcado como Apto' : ''}</div></div></div>
           ${somenteLeitura ? '' : `<div class="doc-card-acoes">
             <button type="button" class="doc-b-ok ${mapa[k] === 'entregue' ? 'ativa' : ''}" data-doc-est="entregue">Entregue</button>
             <button type="button" class="doc-b-rec ${mapa[k] === 'recusado' ? 'ativa' : ''}" data-doc-est="recusado">Recusado</button>
@@ -2105,6 +2247,7 @@ Paginas.candidatos = {
         g('#f-aso-local-w').hidden = !aso && !g('#f-aso-local').value; g('#f-tre-data-w').hidden = !tre && !g('#f-tre-data').value; g('#f-tre-local-w').hidden = !tre && !g('#f-tre-local').value;
       };
       g('#f-aso').addEventListener('change', agendados); g('#f-tre').addEventListener('change', agendados); agendados();
+      if (p) g('#f-aso').addEventListener('change', () => { if (asoCobreExame(mapa, g('#f-aso').value)) { docsMexeu = true; listaDocs(); } });
       UI.sugestoes(g('#f-cargo'), () => Store.cargos().map(c => ({ valor: c.nome, sub: c.documentos.length + ' documentos' })), { vazio: 'Nenhum cargo cadastrado ainda.' });
       UI.sugestoes(g('#f-cnh'), () => ['Não tem', 'A', 'B', 'AB', 'C', 'D', 'E']);
       // ----- destino: distrito sugerido -----
@@ -2136,7 +2279,8 @@ Paginas.candidatos = {
         const ab = destinoAberto(), s = sugerirDestino(g('#f-origem').dataset.cidadeId, vagaDe(g('#f-vaga').value));
         g('#f-destino').hidden = !ab;
         g('#f-dest-tit').textContent = ab ? 'Vaga e destino' : 'Interesse';
-        g('#f-vaga-rot').textContent = ab ? 'Vaga' : 'Vaga de interesse (opcional)';
+        g('#f-vaga-rot').textContent = ab ? 'Vaga' : 'Vaga de interesse';
+        g('#f-vaga-rot').title = 'A vaga para a qual a pessoa está concorrendo. Sem vaga, ela não conta no "faltam" de nenhuma vaga.';
         const av = g('#f-dest-aviso'); av.hidden = ab;
         const un = distritoUnico(vagaDe(g('#f-vaga').value));
         if (!ab && un) av.innerHTML = `<b>Distrito: ${UI.esc(un.nome)}</b> (o da vaga) · ${g('#f-tipo').value === 'MOVEL' ? 'MÓVEL' : 'LOCAL'}${s ? ` <span class="muted small">— ${s.dentro ? 'mora no distrito' : `mora a ${UI.fmtKm(s.km)}`}</span>` : ''}${somenteLeitura ? '' : ' <button type="button" class="btn-link" id="f-dest-abrir">Ajustar</button>'}`;
@@ -2151,7 +2295,7 @@ Paginas.candidatos = {
       // CPF já conhecido: traz os dados da pessoa e diz se já passou pela empresa
       if (!somenteLeitura && (!p || !pe.cpf)) g('#f-cpf').addEventListener('blur', async () => {
         const cpf = RH.limparCPF(g('#f-cpf').value), info = g('#f-cpf-info');
-        if (!p) pessoaId = null; cpfDeOutro = false;
+        if (!p) pessoaId = null; cpfDeOutro = false; cpfRepetido = '';
         info.textContent = ''; info.className = 'muted small';
         if (!cpf) return;
         if (!RH.cpfValido(cpf)) { info.textContent = 'CPF inválido'; info.className = 'erro small'; return; }
@@ -2159,8 +2303,8 @@ Paginas.candidatos = {
         try {
           const ex = await Nuvem.rh.pessoaPorCPF(cpf);
           if (!ex) { info.textContent = 'CPF novo no sistema'; return; }
-          if (ex.restrito) { info.textContent = 'Este CPF já está cadastrado com outro RH. Peça ao administrador para direcionar a pessoa para você.'; info.className = 'erro small'; pessoaId = null; cpfDeOutro = true; return; }
-          if (p) { if (ex.id !== pe.id) { info.textContent = `Este CPF já é de ${ex.nome}. Confira.`; info.className = 'erro small'; } return; }
+          if (ex.restrito) { info.textContent = MSG_CPF_DE_OUTRO; info.className = 'erro small'; pessoaId = null; cpfDeOutro = true; return; }
+          if (p) { if (ex.id !== pe.id) { info.textContent = `Este CPF já é de ${ex.nome}, em outro cadastro. Se for a mesma pessoa, não grave o CPF aqui: continue pela ficha que já existe (procure o CPF na busca) e tire esta do processo em "Não segue no processo", motivo "Desistiu (outro motivo)", detalhe "cadastro repetido". Se for outra pessoa, confira os números.`; info.className = 'erro small'; cpfRepetido = ex.nome; } else cpfRepetido = ''; return; }
           pessoaId = ex.id;
           const set = (s, val) => { if (val != null && val !== '') g(s).value = val; };
           set('#f-nome', ex.nome); set('#f-nasc', ex.nascimento); set('#f-tel', ex.telefone); set('#f-email', ex.email); set('#f-cnh', ex.cnh);
@@ -2224,9 +2368,10 @@ Paginas.candidatos = {
           let texto = b.charAt(0).toUpperCase() + b.slice(1);
           if (/^ASO não/.test(b) && p.aso === 'agendado' && p.aso_data) texto = p.aso_data < hoje ? `ASO de ${RH.fmtDia(p.aso_data)} passou sem resultado` : `ASO marcado para ${RH.fmtDia(p.aso_data)}${p.aso_local ? ' · ' + p.aso_local : ''}`;
           if (/^treinamento não/.test(b) && p.treinamento === 'agendado' && p.treinamento_data) texto = `Treinamento marcado para ${RH.fmtDia(p.treinamento_data)}${p.treinamento_local ? ' · ' + p.treinamento_local : ''}`;
-          r.push({ texto, acao: /ASO|treinamento/.test(b) ? ['aba:docs', 'Abrir'] : ['aba:dados', 'Preencher'], grave: /menor|inapto|reprovado|cancelada|recusada|passou/.test(b + texto) });
+          r.push({ texto, acao: /ASO|treinamento/.test(b) ? ['aba:docs', 'Abrir'] : ['aba:dados', 'Preencher'], grave: /menor|inapto|reprovado|cancelada|recusada|passou|não está na vaga|não pede|já tem|completa|data futura/.test(b + texto) });
         }
         if (!p.chegada_data && !barradaEm(p)) r.push({ texto: 'Sem data de chegada no campo', acao: ['aba:docs', 'Marcar chegada'] });
+        if (!p.vaga_id && vagasProjeto().length) r.push({ texto: 'Sem vaga: a admissão não vai descontar de nenhuma vaga (o "faltam" não muda)', acao: ['aba:dados', 'Escolher a vaga'] });
       }
       return r;
     }
@@ -2633,7 +2778,9 @@ Paginas.candidatos = {
     // abre com o que já tinha (se tiver) e atualiza por trás; "Carregando…" só na primeira vez
     { const c = typeof Nuvem !== 'undefined' && Nuvem.rh.emCache && Nuvem.rh.emCache(projetoId);
       if (c) { linhas = c; contarVagas(); desenhar(); } else q('#cd-corpo').innerHTML = '<div class="vazio">Carregando…</div>'; }
-    carregar();
+    // vindo da tela Vagas por "+ Cadastrar candidato": abre a ficha de cadastro já na vaga (a vaga veio em maparh:cand-vaga)
+    let abrirNovo = false; try { abrirNovo = sessionStorage.getItem('maparh:cand-novo') === '1'; sessionStorage.removeItem('maparh:cand-novo'); } catch (e) { /* ok */ }
+    carregar().then(() => { if (abrirNovo && ativo && podeEditar && !document.querySelector('.modal-overlay')) formulario(null); });
     // mudou algo (aqui ou em outro computador): busca as pessoas de novo e redesenha no lugar; com janela aberta, só guarda e redesenha depois
     // presença: foto de quem está com a ficha aberta, no cartão / linha (sem redesenhar a tela)
     function marcarOlhando() {
@@ -2660,7 +2807,7 @@ Paginas.candidatos = {
         const pid = projetoId;
         try {
           const novas = info.ids && info.ids.length && Nuvem.rh.atualizarIds ? await Nuvem.rh.atualizarIds(pid, info.ids) : await Nuvem.rh.listar(pid);
-          if (!ativo || pid !== projetoId) return; linhas = novas; contarVagas();
+          if (!ativo || pid !== projetoId) return; linhas = novas; contarVagas(); recontarVagas();
         } catch (e) { return; }
       }
       if (document.querySelector('.modal-overlay')) { pendenteRedesenho = true; return; }

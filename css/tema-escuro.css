@@ -326,6 +326,9 @@ html[data-tema="escuro"] {
   html[data-tema="escuro"] .vg-mais-btn { background: #1f2021; color: #acaeb2; }
   html[data-tema="escuro"] .vg-menu { background: #1f2021; }
   html[data-tema="escuro"] .vg-menu button.perigo:hover { background: #242526; }
+  html[data-tema="escuro"] .vg-num-ok b { color: #7ff8d6; }
+  html[data-tema="escuro"] .vg-par-falta { color: #f7a669; }
+  html[data-tema="escuro"] .vgd-ok, html[data-tema="escuro"] .vgd-ok b { color: #7ff8d6; }
   html[data-tema="escuro"] .vg-prio span { color: #acaeb2; background: #1f2021; }
   html[data-tema="escuro"] .vg-prio span:hover { border-color: #595b5f; }
   html[data-tema="escuro"] .vg-prio-baixa input:checked + span { background: #2f3032; border-color: #595b5f; color: #bebfc2; }
@@ -492,6 +495,9 @@ html[data-tema="escuro"] {
   html[data-tema="escuro"] .fi-trilha .feita { border-color: #617a29; }
   html[data-tema="escuro"] .fi-trilha .atual { background: var(--primaria-forte); }
   html[data-tema="escuro"] .cd-opcao:hover { border-color: #595b5f; }
+  html[data-tema="escuro"] .cd-vaga-chip { background: #1f2021; }
+  html[data-tema="escuro"] .cd-vaga-chip.ok { color: #90e7b1; border-color: #297c46; }
+  html[data-tema="escuro"] .cd-vazio-vaga { background: #1f2021; }
 
 /* ---- mapa.css ---- */
   html[data-tema="escuro"] .legenda-faixa.faixa-clara { color: #ed9e83; }
@@ -516,6 +522,7 @@ html[data-tema="escuro"] {
   html[data-tema="escuro"] .vgn-falta-anuncio { border: 1px solid #86742d; background: #262729; color: #f2a678; }
   html[data-tema="escuro"] .vgn-prog .vg-barra { background: #2f3032; }
   html[data-tema="escuro"] .vgn-prog .vg-barra i { background: var(--verde-forte); }
+  html[data-tema="escuro"] .vgn-proximo { border: 1px solid #617a29; background: #252527; color: #c7e483; }
   html[data-tema="escuro"] .mpn-grupo > summary { color: #acaeb2; text-transform: none; letter-spacing: 0; font-size: 12px; }
   html[data-tema="escuro"] .mpn-falta-linha:hover { background: #262729; }
   html[data-tema="escuro"] .mapa-legenda .rotulo-falta.mpn-rot-ex { border: 1.5px solid #2a2b2d; }

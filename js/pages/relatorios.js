@@ -142,24 +142,22 @@ Paginas.relatorios = {
       { id: 'vagas', nome: 'Situação das vagas', precisaAndamento: true, gerar: () => {
         const l = andamento || [];
         Store.definirContagemVagas(Store.contagemDoAndamento(l));
-        const fD = App.filtros.distritoId;
-        const vagas = Store.vagasVisiveis(App.usuario, { projetoId: App.filtros.projetoId }).filter(v => v.aprovada && v.status !== 'cancelada')
-          .filter(v => !fD || v.porDistrito.some(d => d.distrito.id === fD));
+        // a conta única do Store (saldoVaga), com os filtros do topo: projeto, distrito/micro e tipo (local/móvel)
+        const fT = App.filtros.tipo, filtrosTopo = { distritoId: App.filtros.distritoId, microId: App.filtros.microId, tipo: fT };
+        const vagas = Store.vagasDoFiltro(App.usuario, App.filtros).filter(Store.vagaNoPedido);
         const taxas = new Map(), taxasDe = pid => { if (!taxas.has(pid)) taxas.set(pid, Store.taxasAproveitamento(l.filter(p => p.projeto_id === pid))); return taxas.get(pid); };
-        const etapa = (v, did, e) => l.filter(p => p.vaga_id === v.id && p.situacao === 'em_andamento' && p.etapa === e && (did === null || (p.distrito_id || null) === did)).length;
+        const etapa = (v, did, e) => l.filter(p => p.vaga_id === v.id && p.situacao === 'em_andamento' && p.etapa === e && (did === null || (p.distrito_id || null) === did) && (!fT || p.tipo === fT)).length;
         const nomeRh = login => { const u = Store.usuarioPorLogin(login); return u ? u.nome : login; };
         const linhas = [], selos = { no_prazo: 0, risco: 0, nao_fecha: 0 };
         for (const v of vagas) {
           const pv = Store.previsaoVaga(v, l, taxasDe(v.projetoId));
           if (pv && selos[pv.selo] != null) selos[pv.selo]++;
           const base = { v, pv, rhs: (v.responsaveis || []).map(nomeRh).join(', ') };
-          if (v.porDistrito.length) {
-            for (const d of v.porDistrito) if (!fD || d.distrito.id === fD) linhas.push({ ...base, distrito: d.distrito.nome, pl: d.locais, pm: d.moveis, al: d.admLoc, am: d.admMov,
-              tri: etapa(v, d.distrito.id, 'triagem'), ent: etapa(v, d.distrito.id, 'entrevista'), doc: etapa(v, d.distrito.id, 'documentos') });
-          } else {
-            const loc = v.tipo !== 'MOVEL';
-            linhas.push({ ...base, distrito: v.cidade ? v.cidade.nome + '/' + v.cidade.uf : '—', pl: loc ? v.quantidade : 0, pm: loc ? 0 : v.quantidade, al: loc ? v.admitidosValidos : 0, am: loc ? 0 : v.admitidosValidos,
-              tri: etapa(v, null, 'triagem'), ent: etapa(v, null, 'entrevista'), doc: etapa(v, null, 'documentos') });
+          // um pedaço por distrito (vaga antiga: um só, pela cidade; o admitido de outro tipo não conta nela)
+          for (const d of Store.saldoVaga(v, filtrosTopo).partes) {
+            const did = d.antiga ? null : d.distrito.id;
+            linhas.push({ ...base, distrito: d.antiga ? (v.cidade ? v.cidade.nome + '/' + v.cidade.uf : '—') : d.distrito.nome, pl: d.locais, pm: d.moveis, al: d.admLoc, am: d.admMov,
+              tri: etapa(v, did, 'triagem'), ent: etapa(v, did, 'entrevista'), doc: etapa(v, did, 'documentos') });
           }
         }
         linhas.sort((a, b) => (a.v.dataNecessidade || '9999').localeCompare(b.v.dataNecessidade || '9999') || a.v.titulo.localeCompare(b.v.titulo, 'pt-BR') || a.distrito.localeCompare(b.distrito, 'pt-BR'));

@@ -38,7 +38,15 @@ Paginas.dashboard = {
       return;
     }
 
-    const rec = Store.resumoRecrutamento(App.usuario, App.filtros.projetoId);
+    // vagas: os filtros do topo valem do mesmo jeito em todas as telas (projeto, distrito/micro e tipo)
+    const rec = Store.resumoRecrutamento(App.usuario, App.filtros);
+    // contratações: as do sistema (nascem da admissão) e as antigas, importadas da planilha
+    const doSistema = x => !!x.preadmissaoId || String(x.id || '').startsWith('adm-');
+    const regsSis = regs.filter(doSistema).length, regsAnt = regs.length - regsSis;
+    // passo 1: o que falta contratar sai da mesma conta do quadro "Pedido preenchido" (inclui vaga marcada Preenchida com falta)
+    const subVagas = rc => `${UI.fmtNum(rc.posicoes)} ${rc.posicoes === 1 ? 'pessoa' : 'pessoas'} ainda a contratar`
+      + (rc.preenchidasComFalta ? ` · <span title="Vaga marcada como Preenchida, mas ainda com gente faltando">${rc.preenchidasComFalta === 1 ? '1 marcada Preenchida com falta' : rc.preenchidasComFalta + ' marcadas Preenchidas com falta'}</span>` : '')
+      + (rc.semDivulgacao ? ` · <span class="erro">${rc.semDivulgacao} sem divulgar</span>` : '');
     const temAno = regs.some(x => x.projeto.ano);
     // Comparado com a safra passada: contratações dos projetos do ano anterior nos mesmos estados (o total do ano
     // passado contra o que já foi contratado nesta safra). Sem projeto do ano anterior com contratações, não aparece.
@@ -85,7 +93,7 @@ Paginas.dashboard = {
         itemP(rc.prazoVencido, 'vaga com prazo de divulgação vencido', 'vagas com prazo de divulgação vencido', 'ruim', { href: '#/vagas' }),
         itemP(rc.aguardandoAprovacao, 'vaga aguardando aprovação', 'vagas aguardando aprovação', 'meio', { href: '#/vagas' }, App.usuario.perfil === 'admin' ? 'aprove ou recuse o pedido' : 'o administrador precisa aprovar'),
         itemP(rc.semDivulgacao, 'vaga aberta sem divulgação', 'vagas abertas sem divulgação', 'meio', { href: '#/vagas' }, 'marque onde foi divulgada'),
-        rc.contagemPronta && itemP(rc.semCandidatos, 'vaga divulgada ainda sem candidato', 'vagas divulgadas ainda sem candidato', 'meio', { href: '#/vagas' }, 'divulgue em mais canais')]);
+        rc.contagemPronta && itemP(rc.semCandidatos, 'vaga divulgada sem ninguém em processo', 'vagas divulgadas sem ninguém em processo', 'meio', { href: '#/vagas' }, 'divulgue em mais canais')]);
       const ibge = Store.temIBGE() ? '' : `<div class="caixa caixa-aviso mb" style="margin-top:0"><a href="#/cidades">Baixar a lista de cidades do IBGE</a> (uma vez só, reconhece qualquer cidade do Brasil).</div>`;
       const tit = App.usuario.perfil === 'analista' ? 'Pendências das suas vagas' : 'Pendências da diretoria';
       if (!l2.length) return (rc.contagemPronta ? `<div class="card in-pend in-pend-ok mb"><b>✓ ${tit}: nada pendente agora.</b> <span class="muted">Vagas aprovadas e divulgadas, ninguém parado além do normal.</span></div>` : '') + ibge;
@@ -194,12 +202,12 @@ Paginas.dashboard = {
       v.textContent = UI.fmtNum(ab.length);
       s.textContent = ab.length ? `${n('triagem')} na triagem · ${n('entrevista')} em entrevista · ${n('documentos')} na documentação` : 'triagem, entrevista e documentação';
       if (!l.length) {
-        const pe = document.getElementById('dash-pend'); if (pe) pe.innerHTML = cardPendencias({ ...Store.resumoRecrutamento(App.usuario, App.filtros.projetoId), contagemPronta: true });
+        const pe = document.getElementById('dash-pend'); if (pe) pe.innerHTML = cardPendencias({ ...Store.resumoRecrutamento(App.usuario, App.filtros), contagemPronta: true });
         alvo.innerHTML = '<div class="secao-titulo">Recrutamento</div><div class="card vazio mb">Nenhuma candidatura ainda neste filtro. Quando o RH importar ou cadastrar candidatos, o funil aparece aqui.</div>';
         return;
       }
       // com a contagem, o passo 1 passa a contar o que realmente falta (vaga completa sai das abertas)
-      const rec2 = Store.resumoRecrutamento(App.usuario, App.filtros.projetoId), dv = document.getElementById('dash-vagas');
+      const rec2 = Store.resumoRecrutamento(App.usuario, App.filtros), dv = document.getElementById('dash-vagas');
       // o que está travando: prontos parados, documentação parada, chegada da semana com pendência, sem RH
       const DIA2 = 86400000, parado = p => p.etapa_em ? (Date.now() - new Date(p.etapa_em).getTime()) / DIA2 : 0;
       const pronto = p => p.etapa === 'documentos' && p.dinamica === 'ok' && !p.documentos_pendentes && ['ok', 'dispensado'].includes(p.aso) && ['ok', 'dispensado'].includes(p.treinamento);
@@ -223,21 +231,13 @@ Paginas.dashboard = {
         itemP(entParada, 'na entrevista há 3+ dias', 'na entrevista há 3+ dias', 'meio', { seg: 'entrevista', pend: 'parados3' }, 'entrevista sem resultado ou sem data'),
         itemP(docParada, 'na documentação parado há 7+ dias', 'na documentação parados há 7+ dias', 'meio', { seg: 'documentos', pend: 'docparada' }),
         itemP(semRhN, 'candidato sem RH responsável', 'candidatos sem RH responsável', 'meio', { seg: '', pend: 'semrh' }, 'direcionar para um RH')];
-      if (dv) { dv.textContent = UI.fmtNum(rec2.vagasAbertas); document.getElementById('dash-vagas-sub').innerHTML = `${UI.fmtNum(rec2.posicoes)} ${rec2.posicoes === 1 ? 'pessoa' : 'pessoas'} ainda a contratar${rec2.semDivulgacao ? ` · <span class="erro">${rec2.semDivulgacao} sem divulgar</span>` : ''}`; }
-      const vagas = Store.vagasVisiveis(App.usuario, { projetoId: App.filtros.projetoId }).filter(x => x.aprovada && x.status !== 'cancelada');
-      // pedido x admitido conta local e móvel separados por distrito (10 locais admitidos não cobrem 5 móveis pedidos)
-      // e respeita os filtros de distrito e tipo do topo, igual aos candidatos
+      if (dv) { dv.textContent = UI.fmtNum(rec2.vagasAbertas); document.getElementById('dash-vagas-sub').innerHTML = subVagas(rec2); }
+      // pedido x admitido: a conta única do Store (saldoVagas), com os filtros do topo — a mesma de Vagas, Relatórios e Mapa
       const fD = App.filtros.distritoId, fT = App.filtros.tipo;
-      let pedidas = 0, admV = 0;
-      for (const x of vagas) {
-        if (x.porDistrito && x.porDistrito.length) {
-          for (const d of x.porDistrito) {
-            if (fD && d.distrito.id !== fD) continue;
-            if (fT !== 'MOVEL') { pedidas += d.locais; admV += Math.min(d.admLoc, d.locais); }
-            if (fT !== 'LOCAL') { pedidas += d.moveis; admV += Math.min(d.admMov, d.moveis); }
-          }
-        } else if (!fD) { pedidas += x.quantidade; admV += Math.min(x.admitidos || 0, x.quantidade); }
-      }
+      const filtrosTopo = { distritoId: fD, microId: App.filtros.microId, tipo: fT };
+      const vagas = Store.vagasDoFiltro(App.usuario, App.filtros).filter(Store.vagaNoPedido);
+      const saldo = Store.saldoVagas(vagas, filtrosTopo);
+      const pedidas = saldo.pedidas, admV = saldo.admitidas;
       const adm = l.filter(p => p.situacao === 'admitido'), fora = l.filter(p => p.situacao === 'reprovado' || p.situacao === 'desistiu');
       // tempo de contratação único (o mesmo da tela Vagas): da aprovação da vaga à admissão, mediana em dias; e até chegar no campo
       const tc = Store.tempoContratacao(Store.vagasVisiveis(App.usuario, { projetoId: App.filtros.projetoId }), l);
@@ -247,7 +247,7 @@ Paginas.dashboard = {
       const taxasDe = pid => { if (!taxasPorProj.has(pid)) taxasPorProj.set(pid, Store.taxasAproveitamento(lTodos.filter(p => p.projeto_id === pid))); return taxasPorProj.get(pid); };
       const esperadoDe = lista => lista.reduce((t, p) => t + Store.esperadoDoFunil([p], taxasDe(p.projeto_id)), 0);
       const ORD_SELO = { nao_fecha: 0, risco: 1, no_prazo: 2 };
-      const prevs = vagas.filter(x => !fD || x.porDistrito.some(d => d.distrito.id === fD))
+      const prevs = vagas
         .map(x => ({ v: x, p: Store.previsaoVaga(x, lTodos, taxasDe(x.projetoId)) })).filter(o => o.p);
       const emRisco = prevs.filter(o => o.p.selo !== 'no_prazo')
         .sort((a, b) => ORD_SELO[a.p.selo] - ORD_SELO[b.p.selo] || (b.p.faltam - b.p.cobre) - (a.p.faltam - a.p.cobre) || (a.v.dataNecessidade || '9999').localeCompare(b.v.dataNecessidade || '9999'));
@@ -276,17 +276,14 @@ Paginas.dashboard = {
       const funil = [['Candidaturas', l.length], ['Chegaram à entrevista', chegou(1)], ['Chegaram à documentação', chegou(2)], ['Admitidos', adm.length]];
       const pct = (a, b) => b ? Math.round(100 * a / b) : 0;
       // por distrito: pedido x admitido (local e móvel), juntando as vagas
+      // (vaga antiga cai no distrito da cidade dela; a que não tem distrito nenhum vira a linha "Sem distrito")
       const porD = new Map();
-      for (const x of vagas) for (const d of x.porDistrito) {
-        if (fD && d.distrito.id !== fD) continue;
-        const a = porD.get(d.distrito.id) || { id: d.distrito.id, nome: d.distrito.nome, pl: 0, pm: 0, al: 0, am: 0, proc: 0, esp: 0 };
-        a.pl += d.locais; a.pm += d.moveis; a.al += Math.min(d.admLoc, d.locais); a.am += Math.min(d.admMov, d.moveis); a.proc += d.procLoc + d.procMov; porD.set(d.distrito.id, a);
-      }
+      for (const s of [...saldo.porDistrito, ...(saldo.semDistrito ? [saldo.semDistrito] : [])])
+        porD.set(s.id || '(sem)', { id: s.id, nome: s.nome, pl: s.pl, pm: s.pm, al: s.al, am: s.am, proc: s.procLoc + s.procMov, esp: 0, falta: s.faltam, ids: new Set(s.vagas.map(o => o.vaga.id)) });
       // falta e cobertura do funil por distrito: admissões esperadas de quem está em processo nas vagas aprovadas, ÷ o que falta
       const idsVagas = new Set(vagas.map(x => x.id));
       for (const a of porD.values()) {
-        a.falta = Math.max(0, a.pl - a.al) + Math.max(0, a.pm - a.am);
-        a.esp = esperadoDe(lTodos.filter(p => p.situacao === 'em_andamento' && p.distrito_id === a.id && idsVagas.has(p.vaga_id)));
+        a.esp = esperadoDe(lTodos.filter(p => p.situacao === 'em_andamento' && (a.id ? p.distrito_id === a.id && idsVagas.has(p.vaga_id) : a.ids.has(p.vaga_id)) && (!fT || p.tipo === fT)));
         a.cob = a.falta ? a.esp / a.falta : null;
       }
       const piorD = [...porD.values()].filter(a => a.cob != null).sort((a, b) => a.cob - b.cob)[0];
@@ -303,9 +300,10 @@ Paginas.dashboard = {
         a.total++; if (p.situacao === 'admitido') { a.adm++; if (naJanela(p, d7)) a.sem++; } else if (p.situacao === 'em_andamento') { a.proc++; a.parado = Math.max(a.parado, diasParado(p)); } else a.fora++;
       }
       const ABERTA = ['aberta', 'divulgada', 'selecao'];
-      for (const x of vagas.filter(x => ABERTA.includes(x.status) && (!fD || x.porDistrito.some(d => d.distrito.id === fD)))) {
+      const faltaNoFiltro = x => Store.saldoVaga(x, filtrosTopo).faltam;
+      for (const x of vagas.filter(x => ABERTA.includes(x.status))) {
         const rs = x.responsaveis && x.responsaveis.length ? x.responsaveis : ['(sem)'];
-        for (const login of rs) rhDe(login, Store.usuarioPorLogin(login === '(sem)' ? '' : login), null).faltam += x.faltam;
+        for (const login of rs) rhDe(login, Store.usuarioPorLogin(login === '(sem)' ? '' : login), null).faltam += faltaNoFiltro(x);
       }
       // RH com meta definida aparece mesmo sem candidato nem vaga neste filtro (só para quem acompanha todos os RHs)
       if (diretoria) for (const u of Store.equipeRh()) if (temMeta(u.metaSemanal) && !porRh.has(u.login)) rhDe(u.login, u, null);
@@ -321,7 +319,7 @@ Paginas.dashboard = {
       // previsão de fechamento: no ritmo das admissões dos últimos 14 dias, quando o que falta fecha; comparado
       // com a data mais distante em que as vagas abertas precisam das pessoas
       const faltamT = Math.max(0, pedidas - admV), adm14 = adm.filter(p => naJanela(p, d14)).length, adm7 = adm.filter(p => naJanela(p, d7)).length;
-      const prazoFinal = vagas.filter(x => ABERTA.includes(x.status) && x.faltam > 0 && x.dataNecessidade && (!fD || x.porDistrito.some(d => d.distrito.id === fD))).map(x => x.dataNecessidade).sort().pop() || '';
+      const prazoFinal = vagas.filter(x => ABERTA.includes(x.status) && x.dataNecessidade && faltaNoFiltro(x) > 0).map(x => x.dataNecessidade).sort().pop() || '';
       let previsao = '';
       if (pedidas && !faltamT) previsao = '<span class="in-txt-ok">Pedido completo.</span>';
       else if (pedidas && !adm14) previsao = 'Sem admissões nos últimos 14 dias: ainda não dá para prever quando o pedido fecha.';
@@ -371,7 +369,7 @@ Paginas.dashboard = {
             <div class="dr-hero-rot">Pedido preenchido${fD || fT ? ' <span class="muted small">(com o filtro do topo)</span>' : ''}${seloHero}</div>
             <div class="dr-hero-n"><b>${UI.fmtNum(admV)}</b> de ${UI.fmtNum(pedidas)} pessoas <span>${pct(admV, pedidas)}%</span></div>
             <div class="dr-barra dr-hero-barra dr-ok"><i style="width:${pedidas ? Math.max(1, pct(admV, pedidas)) : 0}%"></i></div>
-            <div class="muted small">${qtd(vagas.length, 'vaga aprovada', 'vagas aprovadas')} · ${adm7 === 1 ? '1 admitido' : UI.fmtNum(adm7) + ' admitidos'} nos últimos 7 dias${adm.length > admV ? ` · +${adm.length - admV} admitidos fora do pedido` : ''}</div>
+            <div class="muted small">${qtd(saldo.vagas, 'vaga aprovada', 'vagas aprovadas')}${saldo.preenchidasComFalta ? ` · <a href="#/vagas">${qtd(saldo.preenchidasComFalta, 'vaga marcada Preenchida ainda com falta', 'vagas marcadas Preenchidas ainda com falta')}</a>` : ''} · ${adm7 === 1 ? '1 admitido' : UI.fmtNum(adm7) + ' admitidos'} nos últimos 7 dias${adm.length > admV ? ` · +${adm.length - admV} admitidos fora do pedido` : ''}</div>
             ${previsao ? `<div class="in-prev" title="Conta as admissões dos últimos 14 dias e divide o que falta por esse ritmo. O prazo é a data mais distante em que as vagas abertas precisam das pessoas.">${previsao}${linhaRitmo ? `<div class="in-prev-ritmo">${linhaRitmo}</div>` : ''}</div>` : ''}
           </div>
           <ul class="dr-hero-fatos">
@@ -383,7 +381,7 @@ Paginas.dashboard = {
         </section>
         ${htmlInd}
         <div class="grade kpis mb" hidden>
-          <div class="card kpi"><div class="rotulo">Pessoas pedidas</div><div class="valor">${UI.fmtNum(pedidas)}</div><div class="sub">${qtd(vagas.length, 'vaga aprovada', 'vagas aprovadas')}${fD || fT ? ' · com o filtro do topo' : ''}</div></div>
+          <div class="card kpi"><div class="rotulo">Pessoas pedidas</div><div class="valor">${UI.fmtNum(pedidas)}</div><div class="sub">${qtd(saldo.vagas, 'vaga aprovada', 'vagas aprovadas')}${fD || fT ? ' · com o filtro do topo' : ''}</div></div>
           <div class="card kpi kpi-local"><div class="rotulo">Admitidas</div><div class="valor">${UI.fmtNum(admV)}</div><div class="sub">${pedidas ? `${pct(admV, pedidas)}% do pedido preenchido` : 'sem vaga aprovada'}${adm.length > admV ? ` · +${adm.length - admV} fora do pedido` : ''}</div></div>
           <div class="card kpi"><div class="rotulo">Faltam</div><div class="valor">${UI.fmtNum(Math.max(0, pedidas - admV))}</div><div class="sub">${UI.fmtNum(ab.length)} em processo agora</div></div>
           <div class="card kpi"><div class="rotulo">Não seguiram</div><div class="valor">${UI.fmtNum(fora.length)}</div><div class="sub">${pct(fora.length, l.length)}% das candidaturas · ${fora.filter(p => p.situacao === 'desistiu').length} desistências</div></div>
@@ -393,7 +391,7 @@ Paginas.dashboard = {
           <div class="card"><h2>Vagas em risco <span class="muted small" style="font-weight:400">${prevs.length ? `${emRisco.length} de ${qtd(prevs.length, 'vaga aberta', 'vagas abertas')}` : ''}</span></h2>
             ${!prevs.length ? '<p class="muted small">Nenhuma vaga aprovada em aberto com posição faltando.</p>'
               : !emRisco.length ? `<p class="dr-tudo-ok">Todas as ${qtd(prevs.length, 'vaga aberta', 'vagas abertas')} estão no prazo: o funil cobre o que falta.</p>`
-              : emRisco.slice(0, 8).map(o => `<a class="dr-risco" href="#/vagas"><span class="vg-selo vg-selo-${o.p.selo}">${o.p.rotulo}</span><b>${UI.esc(o.v.titulo)}</b><small>${UI.esc(o.v.porDistrito.map(d => d.distrito.nome).join(', ') || '')}${o.v.dataNecessidade ? ` · precisa até ${RH.fmtDia(o.v.dataNecessidade)}` : ''}</small><span class="dr-risco-frase">${UI.esc(o.p.frase)}</span></a>`).join('') + (emRisco.length > 8 ? `<p class="muted small">+ ${emRisco.length - 8} em Vagas.</p>` : '')}
+              : emRisco.slice(0, 8).map(o => `<a class="dr-risco" href="#/vagas" data-vaga="${UI.esc(o.v.id)}"><span class="vg-selo vg-selo-${o.p.selo}">${o.p.rotulo}</span><b>${UI.esc(o.v.titulo)}</b><small>${UI.esc(o.v.porDistrito.map(d => d.distrito.nome).join(', ') || '')}${o.v.dataNecessidade ? ` · precisa até ${RH.fmtDia(o.v.dataNecessidade)}` : ''}</small><span class="dr-risco-frase">${UI.esc(o.p.frase)}</span></a>`).join('') + (emRisco.length > 8 ? `<p class="muted small">+ ${emRisco.length - 8} em Vagas.</p>` : '')}
             <div class="dr-nota">Previsão = prontos + quem está na documentação, entrevista e triagem × o quanto costuma chegar à admissão neste projeto (padrão ${Math.round(Store.TAXAS_PADRAO.documentos * 100)}%, ${Math.round(Store.TAXAS_PADRAO.entrevista * 100)}% e ${Math.round(Store.TAXAS_PADRAO.triagem * 100)}% enquanto houver menos de 10 casos).</div>
           </div>
           <div class="card"><h2>Gargalo por etapa <span class="muted small" style="font-weight:400">tempo parado</span></h2>
@@ -428,7 +426,7 @@ Paginas.dashboard = {
             ${porD.size ? `<div class="dr-tab dr-tab-dist dr-tab-cab"><span>Distrito</span><span>Locais</span><span>Móveis</span><span>Falta</span><span>Em processo</span><span title="Admissões esperadas do funil ÷ o que falta">Cobertura</span><span>Preenchido</span></div>` + [...porD.values()].sort((a, b) => b.falta - a.falta || a.nome.localeCompare(b.nome, 'pt-BR')).map(a => { const tot = a.pl + a.pm, ad = a.al + a.am;
                 const cob = a.cob == null ? '<span class="ok">completo</span>' : `<span class="${a === piorD && a.cob < 1 ? 'ruim dr-pior' : a.cob < 0.5 ? 'ruim' : a.cob < 1 ? 'alerta' : 'ok'}" title="O funil deve render ${a.esp.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} admissões para ${a.falta} que faltam">${Math.round(100 * a.cob)}%</span>`;
                 return `<div class="dr-tab dr-tab-dist ${a === piorD && a.cob < 1 ? 'dr-linha-pior' : ''}">
-                <b>${UI.esc(a.nome)}</b><span class="${a.al >= a.pl ? 'ok' : ''}">${a.al}/${a.pl}</span><span class="${a.am >= a.pm ? 'ok' : ''}">${a.am}/${a.pm}</span><span class="${a.falta ? '' : 'ok'}">${a.falta}</span><span>${a.proc}</span>${cob}${barra(ad, tot, ad >= tot ? 'dr-ok' : '')}</div>`; }).join('') : '<p class="muted small">Nenhuma vaga aprovada com distritos.</p>'}
+                <b>${UI.esc(a.nome)}</b><span class="${a.al >= a.pl ? 'ok' : ''}">${a.al}/${a.pl}</span><span class="${a.am >= a.pm ? 'ok' : ''}">${a.am}/${a.pm}</span><span class="${a.falta ? '' : 'ok'}">${a.falta}</span><span>${a.proc}</span>${cob}${barra(ad, tot, ad >= tot ? 'dr-ok' : '')}</div>`; }).join('') : '<p class="muted small">Nenhuma vaga aprovada neste filtro.</p>'}
             ${porD.size ? '<div class="dr-nota">Cobertura = admissões esperadas de quem está em processo ÷ o que falta. Abaixo de 100% o funil não fecha o pedido: precisa de mais candidatos. O pior distrito fica em vermelho.</div>' : ''}
           </div>
           <div class="card"><h2>Saídas por motivo</h2>
@@ -443,6 +441,8 @@ Paginas.dashboard = {
       document.getElementById('dr-imprimir').addEventListener('click', () => window.print());
       // atalhos para os relatórios (indicadores e canais)
       alvo.querySelectorAll('[data-rel]').forEach(a => a.addEventListener('click', () => { try { localStorage.setItem('maparh:relatorio', a.dataset.rel); } catch (e) { /* ok */ } }));
+      // vaga em risco: a tela Vagas abre já nessa vaga (tira filtros da tela que a esconderiam e abre o detalhe)
+      alvo.querySelectorAll('[data-vaga]').forEach(a => a.addEventListener('click', () => { try { sessionStorage.setItem('maparh:vagas-foco', a.dataset.vaga); } catch (e) { /* ok */ } }));
       // gráfico por semana: candidaturas novas x admitidos, com a linha do que precisa sair por semana
       const cvSem = alvo.querySelector('#g-semanas');
       if (cvSem && typeof Chart !== 'undefined') {
@@ -482,6 +482,7 @@ Paginas.dashboard = {
         } else if (prevs.length) t.push(`Vagas abertas: ${prevs.length}, todas no prazo`);
         if (rec2.atrasadas) t.push(`Atrasadas: ${rec2.atrasadas}`);
         if (rec2.aguardandoAprovacao) t.push(`Aguardando aprovação: ${rec2.aguardandoAprovacao}`);
+        t.push(`Contratações: ${r.total}${regsAnt ? ` (${regsSis} pelo sistema + ${regsAnt} da planilha antiga)` : ''}`);
         t.push(`Chegam esta semana: ${chegam}`);
         if (parados8) t.push(`Gargalo: ${parados8} parado${parados8 > 1 ? 's' : ''} há 8+ dias (mais na ${pior8.rot.toLowerCase()}: ${pior8.n[2]})`);
         if (tc.admissao != null) t.push(`Da aprovação à admissão: ${fmtD(tc.admissao)} (mediana)`);
@@ -513,21 +514,24 @@ Paginas.dashboard = {
       pintarRec(l);
     });
     el.innerHTML = `
+      ${App.usuario.perfil === 'analista' ? UI.dicaNovato('inicio-rh', 'Comece o dia por aqui: <b>Seu dia</b> mostra o que fazer hoje (entrevistas, documentos, chegadas). Os passos <b>1 → 4</b> vão da vaga até a contratação; clique em um passo para abrir a tela. Se um número parecer estranho, confira o filtro do topo.')
+        : UI.dicaNovato('inicio', 'Os passos <b>1 → 4</b> mostram o caminho: vaga aberta → candidatos em processo → contratados. Clique em um passo para abrir a tela. O filtro do topo (projeto, região e tipo) muda todos os números.')}
       <div id="dash-dia"></div>
       <div class="fluxo">
         <a class="fluxo-passo" href="#/vagas">
           <div class="fluxo-num">1</div>
-          <div><div class="fluxo-titulo">Vagas abertas</div><div class="fluxo-valor" id="dash-vagas">${UI.fmtNum(rec.vagasAbertas)}</div><div class="fluxo-sub" id="dash-vagas-sub">${UI.fmtNum(rec.posicoes)} ${rec.posicoes === 1 ? 'pessoa' : 'pessoas'} ainda a contratar${rec.semDivulgacao ? ` · <span class="erro">${rec.semDivulgacao} sem divulgar</span>` : ''}</div></div>
+          <div><div class="fluxo-titulo">Vagas abertas</div><div class="fluxo-valor" id="dash-vagas">${UI.fmtNum(rec.vagasAbertas)}</div><div class="fluxo-sub" id="dash-vagas-sub">${subVagas(rec)}</div></div>
         </a>
         <div class="fluxo-seta">→</div>
         <a class="fluxo-passo" ${Store.pode(App.usuario, 'candidatos') ? 'href="#/candidatos"' : 'aria-disabled="true"'}>
           <div class="fluxo-num">2</div>
-          <div><div class="fluxo-titulo">Candidatos em processo</div><div class="fluxo-valor" id="dash-cand">…</div><div class="fluxo-sub" id="dash-cand-sub">triagem, entrevista e documentação</div></div>
+          <div><div class="fluxo-titulo">Candidatos em processo</div><div class="fluxo-valor" id="dash-cand">…</div><div class="fluxo-sub" id="dash-cand-sub">triagem, entrevista e documentação</div>${(() => { const p2 = [!App.filtros.projetoId && App.projetosVisiveis().length > 1 ? 'em todos os projetos' : '', App.filtros.distritoId || App.filtros.tipo ? 'com o filtro do topo' : ''].filter(Boolean);
+            return p2.length ? `<div class="fluxo-sub muted" title="Candidatos abre um projeto por vez e sem os filtros do topo">${p2.join(', ')}</div>` : ''; })()}</div>
         </a>
         <div class="fluxo-seta">→</div>
         <a class="fluxo-passo" ${Store.pode(App.usuario, 'cadastro') ? 'href="#/cadastro"' : 'aria-disabled="true"'}>
           <div class="fluxo-num">3</div>
-          <div><div class="fluxo-titulo">Contratações</div><div class="fluxo-valor">${UI.fmtNum(r.total)}</div><div class="fluxo-sub">${UI.fmtNum(r.local)} local · ${UI.fmtNum(r.movel)} móvel</div></div>
+          <div><div class="fluxo-titulo">Contratações</div><div class="fluxo-valor">${UI.fmtNum(r.total)}</div><div class="fluxo-sub">${UI.fmtNum(r.local)} local · ${UI.fmtNum(r.movel)} móvel</div>${regsAnt ? `<div class="fluxo-sub muted" title="A tela Contratações mostra só quem foi admitido pelo sistema; as antigas, importadas da planilha, aparecem no Início, no Mapa e nos Relatórios">${UI.fmtNum(regsSis)} pelo sistema + ${UI.fmtNum(regsAnt)} da planilha antiga</div>` : ''}</div>
         </a>
         <div class="fluxo-seta">→</div>
         <a class="fluxo-passo" href="#/mapa">
@@ -560,6 +564,7 @@ Paginas.dashboard = {
         <h2>Resumo por projeto</h2>
         <div id="resumo-projetos"></div>
       </div>`;
+    UI.ligarDicas(el);
 
     // links que abrem Candidatos já filtrado (pendências e resumo do dia)
     if (!el._linksCand) el.addEventListener('click', el._linksCand = e => {
@@ -580,7 +585,7 @@ Paginas.dashboard = {
     // cada item abre Candidatos já filtrado (mesmos filtros da faixa "Hoje" de Candidatos, então os números batem)
     let pintarDia = null, diaPid = '';
     if (temDia) {
-      diaPid = el._diaPid = App.filtros.projetoId || ((App.projetosVisiveis().filter(p => p.ativo !== false)[0] || {}).id) || '';
+      diaPid = el._diaPid = App.projetoDoDia();
       pintarDia = lista => {
         const box = el.querySelector('#dash-dia'); if (!box || !lista) return;
         const hoje = RH.hoje(), DIA = 86400000;
@@ -617,7 +622,7 @@ Paginas.dashboard = {
             <a href="#/candidatos" class="btn btn-pequeno in-cab-ir" data-cand-seg="" data-cand-pend="">Abrir Candidatos →</a></div>
           <div id="in-meta-box">${htmlMetaDia()}</div>
           ${itens.length ? `<div class="in-lista">${itens.map(linhaItem).join('')}</div>`
-            : `<p class="in-vazio">✓ Tudo em dia: nenhuma entrevista, chegada, ASO ou documento pedindo ação. ${conta(emAnd) ? `Você tem ${conta(emAnd)} em processo.` : 'Quando chegarem candidatos para você, o que fazer aparece aqui.'}</p>`}</section>`;
+            : `<p class="in-vazio">✓ Tudo em dia: nenhuma entrevista, chegada, ASO ou documento pedindo ação. ${conta(emAnd) ? `Você tem ${conta(emAnd)} em processo.` : 'Ninguém em processo ainda. Divulgou a vaga e alguém respondeu? Cadastre a pessoa em Candidatos, no botão + Novo candidato: o que fazer com ela aparece aqui.'}</p>`}</section>`;
       };
       if (diaPid) {
         const c = Nuvem.rh.emCache && Nuvem.rh.emCache(diaPid);

@@ -61,11 +61,22 @@ const App = {
     this.entrarNoApp();
   },
   nuvem() { return typeof Nuvem !== 'undefined' && Nuvem.ativa; },
+  // projeto do "Seu dia" (e da busca antecipada dos candidatos): o do filtro do topo; sem filtro, o da primeira vaga
+  // em andamento que o usuário enxerga (para o RH, a vaga dele); sem vaga, o primeiro projeto ativo
+  projetoDoDia() {
+    if (this.filtros.projetoId) return this.filtros.projetoId;
+    try {
+      const ativos = new Set(this.projetosVisiveis().filter(p => p.ativo !== false).map(p => p.id));
+      const v = Store.vagasVisiveis(this.usuario).find(x => x.aprovada && ['aberta', 'divulgada', 'selecao'].includes(x.status) && ativos.has(x.projetoId));
+      if (v) return v.projetoId;
+    } catch (e) { /* segue na regra antiga */ }
+    return ((this.projetosVisiveis().filter(p => p.ativo !== false)[0] || {}).id) || '';
+  },
   entrarNoApp() {
     this.renderShell();
     window.onhashchange = () => this.rotear();
     // já busca os candidatos do projeto por trás: Candidatos, Contratações e Início abrem sem "Carregando…"
-    try { const pid = this.filtros.projetoId || ((this.projetosVisiveis()[0] || {}).id); if (pid && this.nuvem && this.nuvem() && Nuvem.rh && !Nuvem.rh.emCache(pid) && !/candidatos/.test(location.hash)) Nuvem.rh.listar(pid).catch(() => {}); } catch (e) { /* segue */ }
+    try { const pid = this.projetoDoDia(); if (pid && this.nuvem && this.nuvem() && Nuvem.rh && !Nuvem.rh.emCache(pid) && !/candidatos/.test(location.hash)) Nuvem.rh.listar(pid).catch(() => {}); } catch (e) { /* segue */ }
     this.rotear();
     this.prepararBases();
   },

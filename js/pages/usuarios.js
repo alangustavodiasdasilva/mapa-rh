@@ -97,9 +97,11 @@ Paginas.usuarios = {
       el.querySelectorAll('.ed').forEach(b => b.addEventListener('click', () => abrirForm(Store.usuarios().find(u => u.id === b.dataset.id))));
     }
 
+    // vagas abertas (não fechadas) em que o usuário é um dos RHs responsáveis
+    const vagasAbertasDe = u => !u ? [] : Store.vagas().filter(v => !['cancelada', 'recusada', 'preenchida'].includes(v.status) && (v.recrutadorLogin === u.login || (v.recrutadores || []).includes(u.login)));
     // vagas (abertas) e candidatos em andamento de um usuário
     async function trabalhoDe(u) {
-      const vagasDele = Store.vagas().filter(v => !['cancelada', 'recusada', 'preenchida'].includes(v.status) && (v.recrutadorLogin === u.login || (v.recrutadores || []).includes(u.login)));
+      const vagasDele = vagasAbertasDe(u);
       let candDele = [];
       if (nuvem && Nuvem.rh && Nuvem.rh.andamento) candDele = (await Nuvem.rh.andamento()).filter(p => p.analista_login === u.login && p.situacao === 'em_andamento');
       return { vagasDele, candDele };
@@ -232,9 +234,14 @@ Paginas.usuarios = {
             const projSel = [...m.corpo.querySelectorAll('#u-projetos input:checked')].map(c => c.value);
             const obj = { id: u ? u.id : null, nome: q('#u-nome').value, login: u && u.id === App.usuario.id ? u.login : q('#u-login').value,
               senha: q('#u-senha').value, perfil, ativo: q('#u-ativo').checked, projetos: perfil === 'admin' || todosSel ? null : projSel,
-              rh: nuvem && q('#u-rh') ? q('#u-rh').checked : undefined, foto: fotoNova };
+              // "Acessa Candidatos" só vale para o gestor: qualquer outro perfil grava sempre desligado (a caixa escondida não vaza
+              // dado pessoal para o visualizador; para o RH e o administrador o acesso já vem do perfil)
+              rh: nuvem ? (perfil === 'gestor' && !!q('#u-rh') && q('#u-rh').checked) : undefined, foto: fotoNova };
             const semProjeto = perfil !== 'admin' && !todosSel && !projSel.length;
             if (semProjeto && !(await UI.confirmar(`${String(obj.nome || '').trim() || 'Este usuário'} ficará sem nenhum projeto liberado e não vai ver vaga, candidato nem contratação. Salvar assim mesmo?`, { textoOk: 'Salvar sem projeto' }))) return false;
+            // tirou um projeto de quem é responsável por vagas dele: a pessoa deixa de ver essas vagas
+            const perdidas = u && !semProjeto && perfil !== 'admin' && !todosSel ? vagasAbertasDe(u).filter(v => !projSel.includes(v.projetoId)) : [];
+            if (perdidas.length && !(await UI.confirmar(`${u.nome} é ${perdidas.length === 1 ? 'responsável pela vaga' : `responsável por ${perdidas.length} vagas`} ${perdidas.slice(0, 4).map(v => v.titulo).join(', ')}${perdidas.length > 4 ? '…' : ''} em projeto que você desmarcou, e vai deixar de ver ${perdidas.length === 1 ? 'essa vaga' : 'essas vagas'}. Salvar assim mesmo? Depois troque o RH responsável em Vagas.`, { textoOk: 'Salvar assim mesmo' }))) return false;
             if (nuvem) await Nuvem.salvarUsuario(obj); else Store.salvarUsuario(obj, App.usuario);
             if (u && u.id === App.usuario.id) { App.usuario = Store.usuarioAtual(); App.atualizarBanner(); }
             UI.toast('Usuário salvo.', 'sucesso'); renderLista();
@@ -256,6 +263,8 @@ Paginas.usuarios = {
       const rhWrap = document.getElementById('u-rh-wrap');
       const ajustar = () => { wrap.style.display = perfilSel.value === 'admin' ? 'none' : ''; document.getElementById('u-projetos').hidden = todosChk.checked;
         if (rhWrap) rhWrap.style.display = perfilSel.value === 'gestor' ? 'flex' : 'none';
+        // a caixa só vale para o gestor: em outro perfil ela fica desmarcada (e grava desligada)
+        const rhC = document.getElementById('u-rh'); if (rhC && perfilSel.value !== 'gestor') rhC.checked = false;
         const nota = document.getElementById('u-perfil-nota');
         if (nota) nota.textContent = perfilSel.value === 'analista' ? 'RH (analista): trabalha em Candidatos só com as pessoas direcionadas para ele e vê só as vagas em que é o responsável. Não pede vaga nem importa planilha.' : '';
         resumoAcesso(); };
@@ -276,10 +285,22 @@ Paginas.usuarios = {
         if (perfil === 'leitor') obs.push('<b>Só consulta</b>, não altera nada');
         if (perfil === 'admin' || perfil === 'gestor') obs.push('Pode editar cadastros (projetos, distritos, cidades, cargos)');
         if (perfil === 'admin') obs.push('Aprova vagas e cuida dos usuários');
+        // vagas de que a pessoa cuida (o RH só vê estas); e as que ela deixa de ver pelos projetos desmarcados
+        const dele = vagasAbertasDe(u);
+        const nomesV = l => l.slice(0, 5).map(v => UI.esc(v.titulo) + (Store.projeto(v.projetoId) ? ` <span class="muted">(${UI.esc(Store.projeto(v.projetoId).nome)})</span>` : '')).join(', ') + (l.length > 5 ? ` e mais ${l.length - 5}` : '');
+        let vagasTxt = '';
+        if (perfil === 'analista' || dele.length) {
+          vagasTxt = !u ? 'Vagas: depois de salvar, escolha as vagas desta pessoa em <b>Vagas</b> (no <b>Aprovar</b> ou em <b>Editar o pedido</b>, campo "RHs responsáveis").'
+            : !dele.length ? 'Ainda <b>não é responsável por nenhuma vaga aberta</b>: ao entrar, a tela Vagas fica vazia. Escolha em <b>Vagas</b> → <b>Aprovar</b> ou <b>Editar o pedido</b>.'
+            : `Responsável por <b>${dele.length === 1 ? '1 vaga aberta' : dele.length + ' vagas abertas'}</b>: ${nomesV(dele)}`;
+        }
+        const perde = perfil === 'admin' || todosProj ? [] : dele.filter(v => !marcados.includes(v.projetoId));
         box.innerHTML = `<div class="us-resumo-tit">Com este acesso, a pessoa vai ver</div>
           <div class="us-resumo-telas">${telas.map(t => `<span>${NOMES[t]}</span>`).join('')}</div>
           <div class="small">${obs.join(' · ')}</div>
-          <div class="small">Projetos: ${projTxt ? `<b>${projTxt}</b>` : '<span class="status-erro">nenhum marcado — não vai ver vagas nem candidatos</span>'}</div>`;
+          <div class="small">Projetos: ${projTxt ? `<b>${projTxt}</b>` : '<span class="status-erro">nenhum marcado — não vai ver vagas nem candidatos</span>'}</div>
+          ${vagasTxt ? `<div class="small">${vagasTxt}</div>` : ''}
+          ${perde.length ? `<div class="small status-erro">Sem o projeto marcado, deixa de ver ${perde.length === 1 ? 'a vaga' : perde.length + ' vagas'} de que é responsável: ${nomesV(perde)}</div>` : ''}`;
       }
       perfilSel.addEventListener('change', ajustar); todosChk.addEventListener('change', ajustar);
       document.querySelectorAll('#u-projetos input').forEach(i => i.addEventListener('change', resumoAcesso));

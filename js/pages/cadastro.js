@@ -1,5 +1,6 @@
 // Contratações: quem foi admitido pelo RH em Candidatos (pessoa, cargo, onde trabalha, chegada).
-// A contratação nasce da admissão; para mudar ou desfazer, é em Candidatos. Os números do Mapa e dos Relatórios vêm daqui.
+// A contratação nasce da admissão; para mudar ou desfazer, é em Candidatos. O Mapa, o Início e os Relatórios contam estas
+// e também as contratações antigas, importadas da planilha (sem candidato), que não aparecem aqui: a tela avisa quantas são.
 Paginas.cadastro = {
   titulo: 'Contratações',
   filtrosUsados: ['regiao', 'tipo', 'uf'],
@@ -48,7 +49,7 @@ Paginas.cadastro = {
     const Safra = window.RhSafra || null;
     const podeAvaliar = p => !!(Safra && Safra.podeAvaliar(p, App.usuario));
     const descFiltros = () => [rapido && RAPIDOS[rapido] ? RAPIDOS[rapido].rot : '', ondeF ? (ondeF === '(sem)' ? 'sem lugar definido' : 'em ' + ondeF) : '', cargoF ? 'cargo ' + cargoF : '', busca ? 'busca "' + busca + '"' : '',
-      App.filtros.tipo ? (App.filtros.tipo === 'MOVEL' ? 'móvel' : 'local') : '', App.filtros.distritoId ? 'distrito ' + ((Store.distrito(App.filtros.distritoId) || {}).nome || '') : ''].filter(Boolean).join(', ');
+      App.filtros.tipo ? (App.filtros.tipo === 'MOVEL' ? 'móvel' : 'local') : '', App.filtros.distritoId ? 'distrito ' + ((Store.distrito(App.filtros.distritoId) || {}).nome || '') : '', App.filtros.uf ? 'origem ' + App.filtros.uf : ''].filter(Boolean).join(', ');
     q('#ct-dp').addEventListener('click', () => { if (!Safra) return UI.toast('Recarregue a página para usar esta planilha.', 'aviso'); Safra.planilhaDP(filtradas(), projetoId, descFiltros()); });
     q('#ct-lote').addEventListener('click', () => { if (Safra) Safra.emLote(filtradas().filter(p => !p.avaliacao_recontrataria && podeAvaliar(p)), () => desenhar()); });
 
@@ -104,11 +105,16 @@ Paginas.cadastro = {
       // chegada: a mais próxima primeiro; quem não tem data fica no fim (mesmo invertendo)
       cheg: (a, b2) => txt((a.chegada_data || '') + (a.chegada_hora || ''), (b2.chegada_data || '') + (b2.chegada_hora || ''))
     };
+    const microCids = () => { const r = App.regiaoFiltrada(); return new Set(r && r.micro ? r.micro.cidadeIds || [] : []); };
     function filtradas(semRapido = false, semCargo = false) {
       const f = App.filtros, b = Store.normalizar(busca), [s, fim] = semanaAtual();
       return (pessoas || []).filter(p => {
         if (f.tipo && p.tipo !== f.tipo) return false;
         if (f.distritoId && p.distrito_id !== f.distritoId) return false;
+        // microrregião: pela cidade onde trabalha (móvel: a base), igual ao Mapa
+        if (f.microId && !microCids().has(p.cidade_atuacao_id || p.base_id)) return false;
+        // UF: o estado da cidade de origem da pessoa, igual ao Início e ao Mapa
+        if (f.uf && (Store.cidade(p.pessoa && p.pessoa.cidade_origem_id) || {}).uf !== f.uf) return false;
         if (ondeF && chaveOnde(p) !== ondeF) return false;
         if (!semCargo && cargoF && chaveCargo(p) !== cargoF) return false;
         if (!semRapido && rapido && RAPIDOS[rapido] && !RAPIDOS[rapido].teste(p, s, fim)) return false;
@@ -135,8 +141,13 @@ Paginas.cadastro = {
       const lBase = filtradas(true), [s, fimS] = semanaAtual(), local = lBase.filter(p => p.tipo !== 'MOVEL').length;
       const n = k => lBase.filter(p => RAPIDOS[k].teste(p, s, fimS)).length;
       const botao = (k, num, rot, extra = '', titulo = '') => `<button type="button" class="ct-rapido ${rapido === k ? 'ativo' : ''} ${extra}" data-rapido="${k}" ${titulo ? `title="${UI.esc(titulo)}"` : ''} aria-pressed="${rapido === k}"><b>${UI.fmtNum(num)}</b>${rot}</button>`;
-      resumo.innerHTML = pessoas.length ? botao('', lBase.length, `${lBase.length === 1 ? 'pessoa contratada' : 'pessoas contratadas'} <small>${UI.fmtNum(local)} local · ${UI.fmtNum(lBase.length - local)} móvel</small>`, 'ct-rapido-todos', 'Mostrar todos')
-        + Object.entries(RAPIDOS).map(([k, r]) => { const x = n(k); return botao(k, x, r.rot, x && r.ruim ? 'ct-rapido-ruim' : (x ? '' : 'ct-rapido-zero'), r.dica || ''); }).join('') : '';
+      // contratações antigas (planilha, sem candidato) deste projeto e filtro: contam no Início, Mapa e Relatórios, mas não aparecem aqui
+      const antigas = Store.registrosFiltrados({ projetoId, usuario: App.usuario, tipo: App.filtros.tipo, uf: App.filtros.uf, distritoId: App.filtros.distritoId, microId: App.filtros.microId })
+        .filter(r => !r.preadmissaoId && !String(r.id || '').startsWith('adm-')).length;
+      const avisoProj = !App.filtros.projetoId && projetos.length > 1 ? `Mostrando só o projeto ${UI.esc((Store.projeto(projetoId) || {}).nome || '')}. ` : '';
+      const avisoAnt = antigas ? `+ ${UI.fmtNum(antigas)} ${antigas === 1 ? 'contratação antiga' : 'contratações antigas'} da planilha, que ${antigas === 1 ? 'aparece' : 'aparecem'} só no Início, no Mapa e nos Relatórios.` : '';
+      resumo.innerHTML = (avisoProj || avisoAnt ? `<div class="muted small" style="flex-basis:100%;grid-column:1/-1">${avisoProj}${avisoAnt}</div>` : '') + (pessoas.length ? botao('', lBase.length, `${lBase.length === 1 ? 'pessoa contratada' : 'pessoas contratadas'} <small>${UI.fmtNum(local)} local · ${UI.fmtNum(lBase.length - local)} móvel</small>`, 'ct-rapido-todos', 'Mostrar todos')
+        + Object.entries(RAPIDOS).map(([k, r]) => { const x = n(k); return botao(k, x, r.rot, x && r.ruim ? 'ct-rapido-ruim' : (x ? '' : 'ct-rapido-zero'), r.dica || ''); }).join('') : '');
       // faixa "Por cargo": quantos de cada cargo (no que sobra dos outros filtros); clicar filtra, clicar de novo solta
       const contC = new Map();
       for (const p of filtradas(false, true)) { const k = chaveCargo(p); contC.set(k, (contC.get(k) || 0) + 1); }
@@ -155,7 +166,7 @@ Paginas.cadastro = {
         return;
       }
       if (!l.length) {
-        const motivos = [rapido && `em "${RAPIDOS[rapido].rot}"`, cargoF && `no cargo ${UI.esc(cargoF)}`, ondeF && (ondeF === '(sem)' ? 'sem lugar definido' : `trabalhando em ${UI.esc(ondeF)}`), busca && 'com essa busca', (App.filtros.tipo || App.filtros.distritoId) && 'com os filtros do topo'].filter(Boolean);
+        const motivos = [rapido && `em "${RAPIDOS[rapido].rot}"`, cargoF && `no cargo ${UI.esc(cargoF)}`, ondeF && (ondeF === '(sem)' ? 'sem lugar definido' : `trabalhando em ${UI.esc(ondeF)}`), busca && 'com essa busca', (App.filtros.tipo || App.filtros.distritoId || App.filtros.uf) && 'com os filtros do topo'].filter(Boolean);
         corpo.innerHTML = `<div class="vazio">Ninguém ${motivos.join(' ') || 'com esse filtro'}. ${rapido || ondeF || cargoF ? '<button class="btn btn-pequeno" data-limpar-ct>Ver todos</button>' : ''}</div>`; return;
       }
       const vis = l.slice(0, limite);

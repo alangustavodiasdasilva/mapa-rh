@@ -616,3 +616,14 @@ button.cd-nome:focus-visible { outline: 2px solid var(--primaria); outline-offse
   .fi-cab { margin: 0 -14px 14px; padding: 10px 14px; }
   .cd-card:hover { transform: none; }
 }
+
+/* auditoria dez/26: vagas do RH com o que falta, cadastro direto na vaga e resultado da entrevista em um clique */
+.cd-minhas-vagas { gap: 8px; background: var(--primaria-suave); border-bottom-color: var(--primaria-clara); color: var(--primaria-escura); }
+.cd-vaga-chip { border: 1px solid var(--primaria-clara); background: #fff; color: var(--primaria-escura); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd-vaga-chip:hover { border-color: var(--primaria); }
+.cd-vaga-chip.ok { color: #166534; border-color: #bbf7d0; }
+.cd-vazio-vagas { display: flex; flex-direction: column; gap: 8px; max-width: 640px; margin: 16px auto 0; text-align: left; line-height: 1.4; }
+.cd-vazio-vaga { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--borda); border-radius: 8px; background: #fff; font-size: 13.5px; }
+.cd-res-rapido { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; }
+.cd-res-rapido .btn { justify-content: flex-start; text-align: left; padding: 10px 14px; font-weight: 600; }
+.cd-res-rapido .btn span { font-weight: 400; font-size: 12.5px; opacity: .8; margin-left: 6px; }

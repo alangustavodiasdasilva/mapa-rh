@@ -112,6 +112,48 @@ button.vg-et:hover { border-color: var(--primaria); background: var(--primaria-c
 .vg-menu button.perigo { color: var(--perigo-escuro); }
 .vg-menu button.perigo:hover { background: #fef2f2; }
 
+/* clicar no cartão (ou no nome da vaga) abre o detalhe da vaga */
+.vg-card { cursor: pointer; }
+.vg-tit-link { font: inherit; color: inherit; background: none; border: none; padding: 0; text-align: left; cursor: pointer; letter-spacing: inherit; }
+.vg-tit-link:hover { color: var(--primaria); text-decoration: underline; text-underline-offset: 3px; }
+.vg-tit-link:focus-visible { outline: 2px solid var(--primaria); outline-offset: 2px; border-radius: 4px; }
+/* "Faltam 6 de 9 pessoas" no cartão */
+.vg-num .vg-num-pre { font-weight: 600; color: var(--texto); }
+.vg-num-ok b { color: #047857; }
+.vg-par-falta { font-style: normal; font-size: 11.5px; font-weight: 600; color: #b45309; margin-left: 2px; }
+.vg-par.ok .vg-par-falta { display: none; }
+/* botão "Mais ▾" (antes só "⋯") */
+.vg-card .vg-mais-btn { width: auto; padding: 0 10px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+/* separador no seletor de RHs: depois dos analistas vêm administradores e gestores (veem todas as vagas) */
+.vg-rhs-sep { flex-basis: 100%; margin-top: 4px; }
+/* escolha rápida do distrito (procurar candidatos / ver no mapa) */
+.vgn-escolha { display: grid; gap: 6px; }
+.vgn-escolha .btn { justify-content: flex-start; text-align: left; }
+
+/* ---------- detalhe da vaga ---------- */
+.vgd-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; }
+.vgd-topo { margin: 14px 0 12px; padding: 14px 16px; border: 1px solid var(--borda); border-radius: 10px; background: var(--superficie); }
+.vgd-falta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; font-size: 16px; color: var(--texto-2); }
+.vgd-falta span:first-child { font-weight: 600; color: var(--texto); }
+.vgd-falta b { font-size: 34px; line-height: 1; letter-spacing: -.02em; color: var(--texto); font-variant-numeric: tabular-nums; }
+.vgd-ok, .vgd-ok b { color: #047857; }
+/* aumento de vaga já aprovada esperando o administrador: selo clicável no cartão e aviso no detalhe */
+.vg-selo-aumento { border: 0; cursor: pointer; font-family: inherit; max-width: 100%; white-space: normal; text-align: left; }
+.vgd-aumento { margin: 0 0 12px; }
+.vgd-aumento .small { margin-top: 4px; overflow-wrap: anywhere; }
+.vgd-tab { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-bottom: 14px; }
+.vgd-tab th { text-align: left; font-size: 12.5px; font-weight: 600; color: var(--texto-2); padding: 6px 8px; border-bottom: 1px solid var(--borda); }
+.vgd-tab th small { font-weight: 400; color: var(--muted); }
+.vgd-tab td { padding: 7px 8px; border-bottom: 1px solid var(--borda); vertical-align: top; overflow-wrap: anywhere; }
+.vgd-grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
+.vgd-info > span, .vgd-campo > span { display: block; font-size: 12.5px; font-weight: 600; color: var(--muted); margin-bottom: 2px; }
+.vgd-info > div { font-size: 14px; overflow-wrap: anywhere; }
+.vgd-info .vg-et { margin: 2px 4px 2px 0; }
+.vgd-sec { margin: 18px 0 8px; padding-top: 12px; border-top: 1px solid var(--borda); font-weight: 700; font-size: 14px; }
+.vgd-campo { margin-bottom: 10px; }
+.vgd-campo > div { font-size: 14px; white-space: pre-line; overflow-wrap: anywhere; }
+@media (max-width: 520px) { .vgd-grade { grid-template-columns: 1fr; } }
+
 /* ---------- formulário do pedido ---------- */
 .vg-rot { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
 /* prioridade em botões */
@@ -176,3 +218,12 @@ button.vg-et:hover { border-color: var(--primaria); background: var(--primaria-c
   .vg-dist-grade { grid-template-columns: minmax(0, 1fr) 68px 68px 40px; column-gap: 8px; }
 }
 @media print { .vg-card { box-shadow: none; break-inside: avoid; } }
+
+/* tudo que aparece no cartão é clicável (selos, canais, distritos, prazo): botão sem cara de botão */
+:where(.vg-clic) { background: none; border: 0; padding: 0; margin: 0; color: inherit; font: inherit; text-align: left; letter-spacing: inherit; }
+.vg-clic { cursor: pointer; font-family: inherit; border: 0; }
+.vg-clic:hover { filter: brightness(1.15); }
+.vg-clic:not(.badge):not(.vg-canal):not(.vg-selo):hover { text-decoration: underline; text-underline-offset: 3px; }
+.vg-clic.badge:hover, .vg-clic.vg-canal:hover, .vg-clic.vg-selo:hover { box-shadow: 0 0 0 1px currentColor; }
+.vg-clic:focus-visible { outline: 2px solid var(--primaria); outline-offset: 2px; border-radius: 6px; }
+.vg-clic.vg-k-val, .vg-clic.vg-k-sub { display: block; }

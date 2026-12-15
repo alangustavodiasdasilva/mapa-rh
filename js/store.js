@@ -328,11 +328,22 @@ const Store = (() => {
       return u;
     } catch (e) { return null; }
   }
-  const podeRh = u => !!u && (u.perfil === 'admin' || u.perfil === 'analista' || !!u.rh);
+  // a marca "rh" (Acessa Candidatos) só vale para o gestor: visualizador (leitor) nunca vê dado pessoal, mesmo com a marca
+  // gravada por engano (o banco tem a mesma regra: migração auditoria-dez26-rh-so-gestor.sql)
+  const podeRh = u => !!u && (u.perfil === 'admin' || u.perfil === 'analista' || (!!u.rh && u.perfil === 'gestor'));
   // enxerga os candidatos de todos os RHs (administrador e gestor liberado); o analista só os dele
-  const rhVeTudo = u => !!u && (u.perfil === 'admin' || (!!u.rh && u.perfil !== 'analista'));
+  const rhVeTudo = u => !!u && (u.perfil === 'admin' || (!!u.rh && u.perfil === 'gestor'));
+  // o usuário enxerga o projeto? (administrador e "todos os projetos" veem todos)
+  const podeVerProjeto = (u, projetoId) => !!u && (u.perfil === 'admin' || u.projetos == null || (Array.isArray(u.projetos) && u.projetos.includes(projetoId)));
   // quem pode ser responsável por vaga / candidato: usuários ativos com acesso aos candidatos
   function equipeRh() { return dados.usuarios.filter(u => u.ativo !== false && podeRh(u)).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')); }
+  // RH escolhido como responsável sem acesso ao projeto da vaga: ele não enxergaria a vaga (o banco filtra pelo projeto)
+  function conferirAcessoRhs(logins, projetoId) {
+    for (const l of logins || []) {
+      const u = usuarioPorLogin(l);
+      if (u && !podeVerProjeto(u, projetoId)) { const p = projeto(projetoId); throw new Error(`${u.nome} não tem acesso ao projeto ${p ? p.nome : 'da vaga'} e não ia ver esta vaga. Libere o projeto em Usuários e acesso ou escolha outro RH.`); }
+    }
+  }
   function usuarioPorLogin(login) { return login ? dados.usuarios.find(u => u.login === login) || null : null; }
   function pode(usuario, pagina) {
     // Candidatos tem dado pessoal (CPF, nascimento): só com o banco central ligado, e só administrador, RH (analista) ou quem o administrador liberou
@@ -445,7 +456,7 @@ const Store = (() => {
       distancia: c && cidadeAtuacao ? distanciaKm(c, cidadeAtuacao) : null,
       foraDoEstado: !!(p && c && !ufDoProjeto(p, c.uf)) };
   }
-  // distritoId / microId: só contratações cuja cidade de atuação (ou base, no caso de MÓVEL) está na região
+  // distritoId / microId: só contratações da região (distrito gravado na admissão; sem ele, a cidade de atuação ou base, no caso de MÓVEL)
   function registrosFiltrados({ projetoId = '', tipo = '', usuario = null, uf = '', distritoId = '', microId = '' } = {}) {
     const visiveis = new Set(projetosVisiveis(usuario).map(p => p.id));
     let regiao = null;
@@ -463,7 +474,9 @@ const Store = (() => {
       .map(enriquecer)
       .filter(r => r.projeto && r.cidade && (r.atuacaoMovel || r.cidadeAtuacao))
       .filter(r => !uf || r.cidade.uf === uf)
-      .filter(r => !regiao || (r.cidadeAtuacao && regiao.has(r.cidadeAtuacao.id)));
+      // distrito: a admissão guarda o distrito (mesmo critério da tela Contratações); a contratação antiga, sem ele, vai pela cidade.
+      // microrregião: sempre pela cidade de atuação
+      .filter(r => !regiao || (!microId && r.distritoId ? r.distritoId === distritoId : !!(r.cidadeAtuacao && regiao.has(r.cidadeAtuacao.id))));
   }
   function validarRegistro({ projetoId, tipo, cidadeId, atuacao, baseContratacao }) {
     if (!projeto(projetoId)) throw new Error('Projeto inválido.');
@@ -1255,6 +1268,14 @@ const Store = (() => {
   // vaga antiga (criada antes da aprovação existir, sem o bloco `aprovacao`) conta como aprovada
   function situacaoAprovacao(v) { return v && v.aprovacao && v.aprovacao.situacao ? v.aprovacao.situacao : 'aprovada'; }
   function vagaAprovada(v) { return situacaoAprovacao(v) === 'aprovada'; }
+  // data da PRIMEIRA aprovação (dias em aberto e tempo de contratação contam dela, mesmo depois de um aumento aprovado)
+  function aprovadaEm(v) {
+    const a = v && v.aprovacao; if (!a || a.situacao !== 'aprovada') return null;
+    const l = [a.primeiraEm, a.em].filter(Boolean).sort();   // a mais antiga das duas (datas ISO ordenam como texto)
+    return l[0] || null;
+  }
+  // pedido de aumento de uma vaga já aprovada, esperando o administrador (a vaga segue em andamento com o aprovado)
+  function temAumentoPendente(v) { return !!(v && v.aumentoPendente && vagaAprovada(v)); }
   function hojeISO() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
   function dataValida(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !isNaN(new Date(s + 'T12:00:00').getTime()); }
   const DIA_MS = 86400000;
@@ -1290,10 +1311,17 @@ const Store = (() => {
     // pedido preenchido (mesma conta do Início): com distritos e contagem, cada distrito e tipo (local/móvel) conta separado
     // (10 locais admitidos não cobrem 5 móveis pedidos); sem distrito, vale o total da vaga
     const porTipo = !!contagemVagas && porDistrito.length > 0;
+    // vaga antiga (sem distrito) com contagem: só vale quem é do tipo da vaga (admitido MÓVEL não completa vaga LOCAL)
+    const tipoV = v.tipo === 'MOVEL' ? 'MOVEL' : 'LOCAL', tipoO = tipoV === 'MOVEL' ? 'LOCAL' : 'MOVEL';
+    const somaTipo = (t, k) => Object.values(cont.dist).reduce((n, d) => n + ((d && d[t] && d[t][k]) || 0), 0);
+    const antigaCont = !porDistrito.length && !!(cont && cont.dist);
+    const admNoTipo = antigaCont ? somaTipo(tipoV, 'adm') : null, procNoTipo = antigaCont ? somaTipo(tipoV, 'proc') : null;
+    const admForaTipo = antigaCont ? somaTipo(tipoO, 'adm') : 0;
+    const admConta = admNoTipo != null ? admNoTipo : admitidos;
     const faltam = porTipo ? porDistrito.reduce((n, x) => n + Math.max(0, x.locais - x.admLoc) + Math.max(0, x.moveis - x.admMov), 0)
-      : Math.max(0, (v.quantidade || 1) - admitidos);
+      : Math.max(0, (v.quantidade || 1) - admConta);
     const admitidosValidos = porTipo ? porDistrito.reduce((n, x) => n + Math.min(x.admLoc, x.locais) + Math.min(x.admMov, x.moveis), 0)
-      : Math.min(admitidos, v.quantidade || 1);
+      : Math.min(admConta, v.quantidade || 1);
     const aprovada = vagaAprovada(v);
     // com a contagem dos candidatos em mãos: vaga aberta que já admitiu todo mundo aparece como Preenchida
     // (o RH não precisa lembrar de mudar; e quem é analista nem tem permissão de alterar a vaga)
@@ -1303,28 +1331,127 @@ const Store = (() => {
     const hoje = hojeISO();
     const atrasada = emAberto && faltam > 0 && !!v.dataNecessidade && v.dataNecessidade < hoje;
     // dias em aberto: contados da aprovação (vaga antiga: da criação); só para vaga ainda em aberto
-    const inicio = (v.aprovacao && v.aprovacao.em) || v.criadoEm;
+    const inicio = aprovadaEm(v) || (v.aprovacao && v.aprovacao.em) || v.criadoEm;
     const diasAberta = emAberto && inicio ? Math.max(0, Math.floor((Date.now() - new Date(inicio).getTime()) / DIA_MS)) : null;
     return { ...v, responsaveis: responsaveisDe(v), status: statusVisto, projeto: projeto(v.projetoId), cidade: cidade(v.cidadeId), candidatos: cont ? cont.candidatos : cands.length, admitidos,
       emProcesso: cont ? cont.emProcesso : cands.filter(c => !['admitido', 'reprovado'].includes(c.etapa)).length,
       porDistrito, locais: porDistrito.reduce((n, x) => n + x.locais, 0), moveis: porDistrito.reduce((n, x) => n + x.moveis, 0),
       contagemCarregada: !!contagemVagas, etapas: cont && cont.etapas ? cont.etapas : { triagem: 0, entrevista: 0, documentos: 0 },
       semDistrito: cont && cont.dist && cont.dist['(sem)'] ? cont.dist['(sem)'].LOCAL.adm + cont.dist['(sem)'].LOCAL.proc + cont.dist['(sem)'].MOVEL.adm + cont.dist['(sem)'].MOVEL.proc : 0,
-      faltam, admitidosValidos, canaisDivulgados: Object.keys(v.divulgacao || {}).length,
+      faltam, admitidosValidos, admNoTipo, procNoTipo, admForaTipo, canaisDivulgados: Object.keys(v.divulgacao || {}).length,
       prioridade: PRIORIDADES[v.prioridade] ? v.prioridade : 'normal', situacaoAprovacao: situacaoAprovacao(v), aprovada, atrasada,
+      aumentoPendente: temAumentoPendente(v) ? v.aumentoPendente : null,
       diasAtraso: atrasada ? Math.round((new Date(hoje + 'T12:00:00') - new Date(v.dataNecessidade + 'T12:00:00')) / DIA_MS) : 0, diasAberta };
   }
   // RHs responsáveis pela vaga: o principal (recrutadorLogin) e os outros (recrutadores), sem repetir
   function responsaveisDe(v) { return [...new Set([v && v.recrutadorLogin, ...((v && v.recrutadores) || [])].filter(Boolean))]; }
-  function vagasVisiveis(usuario, { projetoId = '', status = '' } = {}) {
+  // extras (opcional): ids de vagas que o RH (analista) também enxerga, só para acompanhar, porque tem candidato dele nelas
+  // (o banco deixa ler a vaga nesse caso). Só a tela decide o que vai em extras; mexer na vaga continua só para os responsáveis.
+  function vagasVisiveis(usuario, { projetoId = '', status = '', extras = null } = {}) {
     const visiveis = new Set(projetosVisiveis(usuario).map(p => p.id));
     const fechada = v => v.status === 'preenchida' || v.status === 'cancelada' || v.status === 'recusada';
     // RH (analista) só enxerga as vagas em que é o responsável pelo recrutamento (o banco aplica a mesma regra)
     const soMinhas = usuario && usuario.perfil === 'analista' ? usuario.login : null;
     return vagas().filter(v => visiveis.has(v.projetoId)).filter(v => !projetoId || v.projetoId === projetoId)
-      .filter(v => !soMinhas || responsaveisDe(v).includes(soMinhas))
+      .filter(v => !soMinhas || responsaveisDe(v).includes(soMinhas) || (extras && extras.has && extras.has(v.id)))
       .filter(v => !status || v.status === status).map(enriquecerVaga)
       .sort((a, b) => fechada(a) - fechada(b) || (b.criadoEm || '').localeCompare(a.criadoEm || ''));
+  }
+
+  // ---------- pedido x admitido x falta: A CONTA ÚNICA (Início, Vagas, Relatórios, Mapa e o resumo do WhatsApp) ----------
+  // filtros = os do topo: { projetoId, distritoId, microId, tipo }. Regras:
+  // - entra no pedido a vaga aprovada que não foi cancelada nem recusada (a marcada "Preenchida" à mão com gente faltando também);
+  // - cada distrito e cada tipo (local/móvel) conta separado: 10 locais admitidos não cobrem 5 móveis pedidos;
+  // - vaga antiga (sem distrito) cai no distrito da cidade dela e conta só no tipo dela;
+  // - microrregião: vaga com distritos entra pelo distrito da micro; vaga antiga, pela cidade estar na micro.
+  function vagaNoPedido(v) { return !!v && vagaAprovada(v) && !['cancelada', 'recusada', 'aguardando'].includes(v.status); }
+  function regiaoDoFiltro({ distritoId = '', microId = '' } = {}) {
+    if (!distritoId && !microId) return null;
+    let d = distritoId ? distrito(distritoId) : null, m = null;
+    if (microId) for (const x of dados.distritos) { const mm = (x.micros || []).find(y => y.id === microId); if (mm) { m = mm; d = x; break; } }
+    return { distrito: d, micro: m, cidades: new Set(m ? m.cidadeIds || [] : d ? cidadesDoDistrito(d).map(c => c.id) : []) };
+  }
+  // pedaços do pedido da vaga (um por distrito; vaga antiga = um pedaço só), sem filtro
+  function partesDaVaga(v) {
+    v = v && v.porDistrito ? v : enriquecerVaga(v);
+    if (v.porDistrito.length) {
+      const partes = v.porDistrito.map(x => ({ distrito: x.distrito, antiga: false, cidadeId: null, locais: x.locais, moveis: x.moveis, admLoc: x.admLoc, admMov: x.admMov, procLoc: x.procLoc, procMov: x.procMov }));
+      if (!v.contagemCarregada) {   // sem a contagem por distrito (modo antigo): os admitidos da vaga preenchem o pedido na ordem
+        let resto = v.admitidosValidos || 0;
+        for (const p of partes) { p.admLoc = Math.min(resto, p.locais); resto -= p.admLoc; p.admMov = Math.min(resto, p.moveis); resto -= p.admMov; }
+      }
+      return partes;
+    }
+    const loc = v.tipo !== 'MOVEL', q = v.quantidade || 1, dm = distritoDaCidade(v.cidadeId);
+    const adm = v.admNoTipo != null ? v.admNoTipo : (v.admitidos || 0), proc = v.procNoTipo != null ? v.procNoTipo : (v.emProcesso || 0);
+    return [{ distrito: dm ? dm.distrito : null, antiga: true, cidadeId: v.cidadeId, locais: loc ? q : 0, moveis: loc ? 0 : q,
+      admLoc: loc ? adm : 0, admMov: loc ? 0 : adm, procLoc: loc ? proc : 0, procMov: loc ? 0 : proc }];
+  }
+  // pedaços que ficam com os filtros de região e tipo (o tipo zera a outra metade; pedaço sem pedido sai)
+  function partesNoFiltro(v, filtros = {}) {
+    const reg = regiaoDoFiltro(filtros), t = filtros.tipo || '';
+    const out = [];
+    for (const p of partesDaVaga(v)) {
+      if (reg) {
+        if (p.antiga ? !reg.cidades.has(p.cidadeId) : !(reg.distrito && p.distrito.id === reg.distrito.id)) continue;
+      }
+      const pl = t === 'MOVEL' ? 0 : p.locais, pm = t === 'LOCAL' ? 0 : p.moveis;
+      if (!(pl + pm)) continue;
+      const al = t === 'MOVEL' ? 0 : p.admLoc, am = t === 'LOCAL' ? 0 : p.admMov;
+      const admitidas = Math.min(al, pl) + Math.min(am, pm);
+      out.push({ ...p, locais: pl, moveis: pm, admLoc: al, admMov: am, procLoc: t === 'MOVEL' ? 0 : p.procLoc, procMov: t === 'LOCAL' ? 0 : p.procMov,
+        pedidas: pl + pm, admitidas, faltam: pl + pm - admitidas, faltamLoc: Math.max(0, pl - al), faltamMov: Math.max(0, pm - am) });
+    }
+    return out;
+  }
+  // a vaga aparece com estes filtros? (qualquer status: serve também para listas como a tela Vagas)
+  function vagaNoFiltro(v, filtros = {}) { return (!filtros.distritoId && !filtros.microId && !filtros.tipo) || partesNoFiltro(v, filtros).length > 0; }
+  // vagas visíveis ao usuário com os filtros do topo (projeto, distrito/micro e tipo)
+  function vagasDoFiltro(usuario, filtros = {}, opcoes = {}) { return vagasVisiveis(usuario, { projetoId: filtros.projetoId || '', extras: (opcoes && opcoes.extras) || null }).filter(v => vagaNoFiltro(v, filtros)); }
+  // saldo de UMA vaga: { pedidas, admitidas, faltam, locais: {pedidas, admitidas, faltam}, moveis: {…}, emProcesso, partes, completa }
+  // Use para mostrar "faltam N de M" em qualquer tela (textoSaldo monta a frase).
+  function saldoVaga(v, filtros = {}) {
+    v = v && v.porDistrito ? v : enriquecerVaga(v);
+    const partes = partesNoFiltro(v, filtros);
+    const s = { vaga: v, partes, pedidas: 0, admitidas: 0, faltam: 0, emProcesso: 0, locais: { pedidas: 0, admitidas: 0, faltam: 0 }, moveis: { pedidas: 0, admitidas: 0, faltam: 0 } };
+    for (const p of partes) {
+      s.locais.pedidas += p.locais; s.locais.admitidas += Math.min(p.admLoc, p.locais); s.locais.faltam += p.faltamLoc;
+      s.moveis.pedidas += p.moveis; s.moveis.admitidas += Math.min(p.admMov, p.moveis); s.moveis.faltam += p.faltamMov;
+      s.emProcesso += p.procLoc + p.procMov;
+    }
+    s.pedidas = s.locais.pedidas + s.moveis.pedidas; s.admitidas = s.locais.admitidas + s.moveis.admitidas; s.faltam = s.locais.faltam + s.moveis.faltam;
+    s.completa = s.pedidas > 0 && !s.faltam;
+    return s;
+  }
+  // saldo de uma lista de vagas (só as que estão no pedido), somado e por distrito.
+  // porDistrito: [{ id, distrito, nome, pl, pm, al, am, procLoc, procMov, pedidas, admitidas, faltam, vagas: [{ vaga, faltam }] }];
+  // semDistrito: o mesmo formato para vaga antiga cuja cidade não está em distrito nenhum (ou null)
+  function saldoVagas(lista, filtros = {}) {
+    const tot = { vagas: 0, pedidas: 0, admitidas: 0, faltam: 0, emProcesso: 0, locais: { pedidas: 0, admitidas: 0, faltam: 0 }, moveis: { pedidas: 0, admitidas: 0, faltam: 0 },
+      porDistrito: [], semDistrito: null, preenchidasComFalta: 0, porVaga: [] };
+    const linhas = new Map();
+    const linha = d => { const k = d ? d.id : ''; let a = linhas.get(k); if (!a) { a = { id: k, distrito: d, nome: d ? d.nome : 'Sem distrito', pl: 0, pm: 0, al: 0, am: 0, procLoc: 0, procMov: 0, pedidas: 0, admitidas: 0, faltam: 0, vagas: [] }; linhas.set(k, a); } return a; };
+    for (const v0 of lista || []) {
+      if (!vagaNoPedido(v0)) continue;
+      const s = saldoVaga(v0, filtros); if (!s.pedidas) continue;
+      tot.vagas++; tot.porVaga.push(s);
+      for (const k of ['pedidas', 'admitidas', 'faltam', 'emProcesso']) tot[k] += s[k];
+      for (const t of ['locais', 'moveis']) for (const k of ['pedidas', 'admitidas', 'faltam']) tot[t][k] += s[t][k];
+      if (s.faltam && s.vaga.status === 'preenchida') tot.preenchidasComFalta++;
+      for (const p of s.partes) {
+        const a = linha(p.distrito);
+        a.pl += p.locais; a.pm += p.moveis; a.al += Math.min(p.admLoc, p.locais); a.am += Math.min(p.admMov, p.moveis); a.procLoc += p.procLoc; a.procMov += p.procMov;
+        a.pedidas += p.pedidas; a.admitidas += p.admitidas; a.faltam += p.faltam; a.vagas.push({ vaga: s.vaga, faltam: p.faltam });
+      }
+    }
+    tot.semDistrito = linhas.get('') || null;
+    tot.porDistrito = [...linhas.values()].filter(a => a.id);
+    return tot;
+  }
+  // frase curta para o RH: "faltam 3 de 5" · "falta 1 de 2" · "completa (5 de 5)"
+  function textoSaldo(s) {
+    if (!s || !s.pedidas) return 'sem pedido';
+    return s.faltam ? `${s.faltam === 1 ? 'falta 1' : 'faltam ' + s.faltam} de ${s.pedidas}` : `completa (${s.admitidas} de ${s.pedidas})`;
   }
   function salvarVaga(obj, autor) {
     if (!obj.titulo || !obj.titulo.trim()) throw new Error('Informe o cargo / título da vaga.');
@@ -1374,6 +1501,9 @@ const Store = (() => {
       const antigo = v && v.recrutadorLogin;
       recrutadores = recrutadorLogin ? [recrutadorLogin, ...recrutadores.filter(l => l !== recrutadorLogin && l !== antigo)] : [];
     }
+    // RH novo na vaga (ou vaga que mudou de projeto) precisa enxergar o projeto; quem já era responsável não trava a edição
+    { const jaEram = new Set(v && v.projetoId === obj.projetoId ? responsaveisDe(v) : []);
+      conferirAcessoRhs(recrutadores.filter(l => !jaEram.has(l)), obj.projetoId); }
     const prioridade = veio('prioridade') && obj.prioridade ? obj.prioridade : (v && v.prioridade) || 'normal';
     if (!PRIORIDADES[prioridade]) throw new Error('Prioridade inválida (use baixa, normal, alta ou urgente).');
     const dataNecessidade = veio('dataNecessidade') ? (obj.dataNecessidade || null) : (v && v.dataNecessidade) || null;
@@ -1387,9 +1517,15 @@ const Store = (() => {
       justificativa = j.tipo ? { tipo: j.tipo, texto: txt } : null;
     }
     if (novo && obj.jaAprovada && !podeAprovarVaga(autor)) throw new Error('Só um administrador pode criar a vaga já aprovada.');
-    // vaga já aprovada que alguém sem poder de aprovar aumenta (mais gente ou distrito novo) volta para a fila de aprovação
+    // Vaga já aprovada que alguém sem poder de aprovar aumenta (mais gente ou distrito novo): o aumento vira um PEDIDO À PARTE
+    // (v.aumentoPendente) que o administrador aprova ou recusa. Enquanto isso a vaga continua em andamento com o pedido aprovado:
+    // admitidos, candidatos, divulgação, a data da aprovação e a trava do banco (maparh_admitir lê os distritos aprovados) seguem valendo.
     const antesQtd = v ? v.quantidade : 0, antesDist = new Set(v && Array.isArray(v.distritos) ? v.distritos.map(d => d.distritoId) : []);
+    const antes = v ? { quantidade: v.quantidade, tipo: v.tipo, cidadeId: v.cidadeId, distritos: Array.isArray(v.distritos) ? v.distritos.map(d => ({ ...d })) : undefined } : null;
     const reaprovar = !novo && vagaAprovada(v) && !podeAprovarVaga(autor) && (qtd > antesQtd || (porDistrito || []).some(d => !antesDist.has(d.distritoId)));
+    // o pedido enviado é igual ao aprovado? (editar só o texto ou a data não mexe no aumento que está esperando)
+    const chaveDist = l => (l || []).map(d => `${d.distritoId}:${+d.locais || 0}:${+d.moveis || 0}`).sort().join('|');
+    const mesmoPedido = !novo && qtd === antesQtd && obj.tipo === antes.tipo && (!porDistrito || chaveDist(porDistrito) === chaveDist(antes.distritos));
     if (!v) {
       v = { id: uid(), criadoEm: agora(), criadoPor: autor ? autor.login : null, status: 'aguardando', divulgacao: {},
         aprovacao: { situacao: 'pendente', por: null, em: null, motivo: '' } };
@@ -1404,31 +1540,82 @@ const Store = (() => {
       contato: (obj.contato || '').trim(), prazo: obj.prazo || null, status,
       solicitante, recrutador, recrutadorLogin, recrutadores, prioridade, dataNecessidade, justificativa, atualizadoEm: agora() });
     if (porDistrito) v.distritos = porDistrito;
-    if (reaprovar) { v.status = 'aguardando'; v.aprovacao = { situacao: 'pendente', por: null, em: null, motivo: '', pedidoEm: agora(), aumento: { de: antesQtd, para: qtd } }; }
+    if (reaprovar) {
+      // guarda o pedido novo à parte e devolve à vaga os números aprovados (status e aprovação não mudam)
+      const ant = v.aumentoPendente, distNovo = porDistrito ? porDistrito.map(d => ({ ...d })) : null;
+      const igualAnt = ant && ant.para === qtd && chaveDist(ant.distritos) === chaveDist(distNovo);
+      v.aumentoPendente = { de: antesQtd, para: qtd, quantidade: qtd, tipo: obj.tipo, cidadeId: obj.cidadeId, distritos: distNovo,
+        distritosAntes: antes.distritos || null, pedidoEm: igualAnt && ant.pedidoEm ? ant.pedidoEm : agora(),
+        por: autor ? autor.login || null : null, nome: autor ? autor.nome || autor.login || '' : '' };
+      Object.assign(v, { quantidade: antes.quantidade, tipo: antes.tipo, cidadeId: antes.cidadeId });
+      if (antes.distritos) v.distritos = antes.distritos; else delete v.distritos;
+    } else if (v.aumentoPendente && (!mesmoPedido || obj.refazerPedido)) {
+      // o pedido foi refeito sem aumento (ou o administrador definiu outros números): o aumento que esperava deixa de valer.
+      // refazerPedido: o formulário de quem pediu o aumento mostra os números pedidos; salvar com o aprovado (ou menos) desiste dele.
+      // Sem essa marca (ex.: só mudar a data), pedido igual ao aprovado mantém o aumento esperando.
+      delete v.aumentoPendente;
+    }
     salvar();
-    auditar(novo ? 'vaga.criar' : 'vaga.editar', `Vaga ${v.titulo} — ${cidade(v.cidadeId).nome}${novo ? (vagaAprovada(v) ? ' (criada já aprovada)' : ' (aguardando aprovação)') : ''}${reaprovar ? ` (aumentou de ${antesQtd} para ${qtd}: voltou para aprovação)` : !novo && qtd !== antesQtd ? ` (de ${antesQtd} para ${qtd} pessoas)` : ''}`, autor);
+    auditar(novo ? 'vaga.criar' : 'vaga.editar', `Vaga ${v.titulo} — ${cidade(v.cidadeId).nome}${novo ? (vagaAprovada(v) ? ' (criada já aprovada)' : ' (aguardando aprovação)') : ''}${reaprovar ? ` (pediu aumento de ${antesQtd} para ${qtd} pessoas: aguardando aprovação; a vaga segue com ${antesQtd})` : !novo && qtd !== antesQtd ? ` (de ${antesQtd} para ${qtd} pessoas)` : ''}`, autor);
     return enriquecerVaga(v);
   }
   // Aprova o pedido: a vaga fica "Aberta" e pode ser divulgada e receber candidatos. Pode já definir o RH responsável.
   function aprovarVaga(id, autor, recrutadorLogin) {
     const v = vaga(id); if (!v) throw new Error('Vaga não encontrada.');
     if (!podeAprovarVaga(autor)) throw new Error('Só um administrador pode aprovar vagas.');
+    if (temAumentoPendente(v)) return aprovarAumento(id, autor);
     if (vagaAprovada(v)) throw new Error('Esta vaga já está aprovada.');
     // um login ou uma lista (o primeiro é o principal)
     const lista = [...new Set((Array.isArray(recrutadorLogin) ? recrutadorLogin : [recrutadorLogin]).filter(Boolean))];
     if (lista.length) {
       for (const l of lista) if (!usuarioPorLogin(l)) throw new Error('O responsável pelo recrutamento precisa ser um usuário do sistema.');
+      conferirAcessoRhs(lista, v.projetoId);
       const u = usuarioPorLogin(lista[0]); v.recrutadorLogin = u.login; v.recrutador = u.nome; v.recrutadores = lista;
     }
-    v.aprovacao = { situacao: 'aprovada', por: autor.login, em: agora(), motivo: '' };
+    // primeiraEm: a data da primeira aprovação fica guardada (pedido reenviado e aprovado de novo não zera o tempo de contratação)
+    const em = agora();
+    v.aprovacao = { situacao: 'aprovada', por: autor.login, em, primeiraEm: (v.aprovacao && v.aprovacao.primeiraEm) || em, motivo: '' };
     v.status = 'aberta'; v.atualizadoEm = agora(); salvar();
     auditar('vaga.aprovar', `Vaga ${v.titulo} aprovada`, autor);
+    return enriquecerVaga(v);
+  }
+  // Aumento pedido numa vaga já aprovada: aprovar passa a valer o pedido novo (quantidade e distritos). A data da aprovação
+  // da vaga não muda. Vaga marcada como Preenchida volta a ficar Aberta (agora falta gente de novo).
+  function aprovarAumento(id, autor) {
+    const v = vaga(id); if (!v) throw new Error('Vaga não encontrada.');
+    if (!podeAprovarVaga(autor)) throw new Error('Só um administrador pode aprovar o aumento da vaga.');
+    if (!temAumentoPendente(v)) throw new Error('Esta vaga não tem aumento esperando aprovação.');
+    const a = v.aumentoPendente, de = v.quantidade;
+    if (Array.isArray(a.distritos) && a.distritos.length) v.distritos = a.distritos.map(d => ({ ...d }));
+    v.quantidade = a.quantidade || a.para;
+    if (a.tipo) v.tipo = a.tipo;
+    if (a.cidadeId && cidade(a.cidadeId)) v.cidadeId = a.cidadeId;
+    if (v.status === 'preenchida') v.status = 'aberta';
+    v.aumentos = [...(v.aumentos || []), { de, para: v.quantidade, pedidoEm: a.pedidoEm || null, por: a.por || null, nome: a.nome || '', decisao: 'aprovado', decididoPor: autor.login, em: agora(), motivo: '' }];
+    delete v.aumentoPendente;
+    v.atualizadoEm = agora(); salvar();
+    auditar('vaga.aprovar', `Vaga ${v.titulo}: aumento de ${de} para ${v.quantidade} pessoas aprovado`, autor);
+    return enriquecerVaga(v);
+  }
+  // Recusar o aumento (motivo obrigatório): a vaga continua como estava, com o pedido já aprovado.
+  function recusarAumento(id, motivo, autor) {
+    const v = vaga(id); if (!v) throw new Error('Vaga não encontrada.');
+    if (!podeAprovarVaga(autor)) throw new Error('Só um administrador pode recusar o aumento da vaga.');
+    if (!temAumentoPendente(v)) throw new Error('Esta vaga não tem aumento esperando aprovação.');
+    motivo = String(motivo || '').trim();
+    if (!motivo) throw new Error('Informe o motivo da recusa do aumento.');
+    const a = v.aumentoPendente;
+    v.aumentos = [...(v.aumentos || []), { de: v.quantidade, para: a.para, pedidoEm: a.pedidoEm || null, por: a.por || null, nome: a.nome || '', decisao: 'recusado', decididoPor: autor.login, em: agora(), motivo }];
+    delete v.aumentoPendente;
+    v.atualizadoEm = agora(); salvar();
+    auditar('vaga.recusar', `Vaga ${v.titulo}: aumento de ${v.quantidade} para ${a.para} pessoas recusado: ${motivo}`, autor);
     return enriquecerVaga(v);
   }
   // Recusa o pedido (motivo obrigatório): a vaga fecha como "Recusada".
   function recusarVaga(id, motivo, autor) {
     const v = vaga(id); if (!v) throw new Error('Vaga não encontrada.');
     if (!podeAprovarVaga(autor)) throw new Error('Só um administrador pode recusar vagas.');
+    if (temAumentoPendente(v)) return recusarAumento(id, motivo, autor);   // recusa só o aumento; a vaga segue
     if (vagaAprovada(v)) throw new Error('Esta vaga já foi aprovada. Para encerrar, cancele a vaga.');
     motivo = String(motivo || '').trim();
     if (!motivo) throw new Error('Informe o motivo da recusa.');
@@ -1467,15 +1654,33 @@ const Store = (() => {
     salvar();
     auditar('vaga.excluir', `Vaga ${v.titulo}`, autor);
   }
+  // Anúncio: quantas vagas anunciar e quantas em cada distrito, locais (moram na região) e móveis (com deslocamento).
+  // Com a contagem dos candidatos, anuncia só o que ainda falta (distrito completo sai). A divisão só aparece quando ajuda:
+  // mais de um distrito ou mistura de local e móvel. Ex.: "Passo Fundo: 3 para quem mora na região e 2 com deslocamento".
+  function anuncioPorDistrito(v) {
+    v = v && v.porDistrito ? v : enriquecerVaga(v);
+    const conta = !!(v.contagemCarregada && v.aprovada);
+    const total = conta && v.faltam > 0 ? v.faltam : (v.quantidade || 1);
+    const pd = v.porDistrito || [];
+    if (!pd.length || (pd.length < 2 && !(v.locais > 0 && v.moveis > 0))) return { total, linhas: [] };
+    const linhas = pd.map(x => {
+      const l = conta ? Math.max(0, x.locais - x.admLoc) : x.locais, m = conta ? Math.max(0, x.moveis - x.admMov) : x.moveis;
+      if (!l && !m) return '';
+      return `${x.distrito.nome}: ${[l && `${l} para quem mora na região`, m && `${m} com deslocamento`].filter(Boolean).join(' e ')}`;
+    }).filter(Boolean);
+    return { total, linhas };
+  }
   // Texto pronto do anúncio (usado em todos os canais)
   function textoAnuncio(v) {
-    v = v.cidade ? v : enriquecerVaga(v);
+    v = v.cidade && v.porDistrito ? v : enriquecerVaga(v);
     const c = v.cidade;
     const dist = distritosDaVaga(v);
+    const ad = anuncioPorDistrito(v);
     const linhas = [`VAGA: ${v.titulo.toUpperCase()}`, dist.length
       ? `Região de trabalho: ${dist.map(x => x.distrito.nome).join(', ')}${dist.some(x => x.moveis) ? ' (há posições com deslocamento / atuação móvel)' : ''}`
       : `Local de trabalho: ${c ? c.nome + '/' + c.uf : '—'}${v.unidade ? ' — ' + v.unidade : ''}${v.tipo === 'MOVEL' ? ' (com deslocamento / atuação móvel)' : ''}`];
-    if (v.quantidade > 1) linhas.push(`Quantidade: ${v.quantidade} vagas`);
+    if (ad.total > 1) linhas.push(`Quantidade: ${ad.total} vagas`);
+    if (ad.linhas.length) linhas.push(...ad.linhas.map(x => '- ' + x));
     if (v.descricao) linhas.push('', 'Atividades:', v.descricao);
     if (v.requisitos) linhas.push('', 'Requisitos:', v.requisitos);
     if (v.jornada) linhas.push('', `Jornada: ${v.jornada}`);
@@ -1503,12 +1708,12 @@ const Store = (() => {
   // Tempo médio de contratação em dias: da aprovação da vaga até a admissão de cada pessoa.
   // Só entram admissões em que as duas datas existem; sem nenhuma devolve null (a tela não mostra número).
   function tempoMedioContratacao(lista, cands = dados.candidatos || []) {
-    const aprovadaEm = new Map();
-    for (const v of lista || []) if (v.aprovacao && v.aprovacao.situacao === 'aprovada' && v.aprovacao.em) aprovadaEm.set(v.id, new Date(v.aprovacao.em).getTime());
+    const aprovEm = new Map();
+    for (const v of lista || []) if (aprovadaEm(v)) aprovEm.set(v.id, new Date(aprovadaEm(v)).getTime());
     let soma = 0, n = 0;
     for (const c of cands || []) {
-      if (c.etapa !== 'admitido' || !c.admitidoEm || !aprovadaEm.has(c.vagaId)) continue;
-      const fim = new Date(c.admitidoEm).getTime(), ini = aprovadaEm.get(c.vagaId);
+      if (c.etapa !== 'admitido' || !c.admitidoEm || !aprovEm.has(c.vagaId)) continue;
+      const fim = new Date(c.admitidoEm).getTime(), ini = aprovEm.get(c.vagaId);
       if (isNaN(fim) || isNaN(ini)) continue;
       soma += Math.max(0, fim - ini) / DIA_MS; n++;
     }
@@ -1519,7 +1724,7 @@ const Store = (() => {
   function indicadoresVagas(lista, cands = dados.candidatos || [], andamento = null) {
     lista = lista || [];
     const abertas = lista.filter(v => v.aprovada && STATUS_VAGA_EM_ABERTO.includes(v.status));
-    return { aguardandoAprovacao: lista.filter(v => v.status === 'aguardando').length, abertas: abertas.length,
+    return { aguardandoAprovacao: lista.filter(v => v.status === 'aguardando' || temAumentoPendente(v)).length, abertas: abertas.length,
       atrasadas: abertas.filter(v => v.atrasada).length, semDivulgacao: abertas.filter(v => !v.canaisDivulgados).length,
       taxaPreenchimento: taxaPreenchimento(lista, cands), tempoMedioContratacao: tempoMedioContratacao(lista, cands),
       tempo: andamento ? tempoContratacao(lista, andamento) : null };
@@ -1586,7 +1791,7 @@ const Store = (() => {
   // Tempo de contratação: da aprovação da vaga à admissão (mediana em dias) e, quando há, até chegar no campo (chegada)
   function tempoContratacao(vagasLista, andamento) {
     const aprov = new Map();
-    for (const v of vagasLista || []) if (v.aprovacao && v.aprovacao.situacao === 'aprovada' && v.aprovacao.em) aprov.set(v.id, String(v.aprovacao.em).slice(0, 10));
+    for (const v of vagasLista || []) if (aprovadaEm(v)) aprov.set(v.id, String(aprovadaEm(v)).slice(0, 10));
     const dias = (de, ate) => Math.max(0, Math.round((new Date(String(ate).slice(0, 10) + 'T12:00:00') - new Date(de + 'T12:00:00')) / DIA_MS));
     const adm = [], campo = [];
     for (const p of andamento || []) {
@@ -1712,17 +1917,23 @@ const Store = (() => {
     auditar('candidato.excluir', c.nome, autor);
   }
   // Resumo para a tela de início
-  function resumoRecrutamento(usuario, projetoId = '') {
-    const vs = vagasVisiveis(usuario, { projetoId });
+  // filtros: o id do projeto (chamada antiga) ou os filtros do topo { projetoId, distritoId, microId, tipo }
+  function resumoRecrutamento(usuario, filtros = '') {
+    filtros = typeof filtros === 'string' ? { projetoId: filtros } : (filtros || {});
+    const projetoId = filtros.projetoId || '';
+    const vs = vagasDoFiltro(usuario, filtros);
     // "abertas" = aprovadas e ainda em andamento (pedido aguardando aprovação ou recusado não entra)
     const abertas = vs.filter(v => v.aprovada && STATUS_VAGA_EM_ABERTO.includes(v.status));
     const cs = candidatosVisiveis(usuario, { projetoId });
-    return { vagasAbertas: abertas.length, posicoes: abertas.reduce((n, v) => n + v.faltam, 0),
-      aguardandoAprovacao: vs.filter(v => v.status === 'aguardando').length,
+    // pessoas a contratar: a conta única (saldoVagas), a mesma do quadro "Pedido preenchido"
+    const saldo = saldoVagas(vs, filtros);
+    return { vagasAbertas: abertas.length, posicoes: saldo.faltam, pedidas: saldo.pedidas, admitidas: saldo.admitidas, preenchidasComFalta: saldo.preenchidasComFalta,
+      aguardandoAprovacao: vs.filter(v => v.status === 'aguardando' || temAumentoPendente(v)).length,
       atrasadas: abertas.filter(v => v.atrasada).length,
       semDivulgacao: abertas.filter(v => !v.canaisDivulgados).length,
       prazoVencido: abertas.filter(v => v.prazo && new Date(v.prazo + 'T23:59:59') < new Date()).length,
-      semCandidatos: abertas.filter(v => v.canaisDivulgados && !v.candidatos).length,
+      // divulgada, ainda faltando gente e ninguém em processo (mesma regra do quadro "o que falta fazer" de Vagas)
+      semCandidatos: abertas.filter(v => v.canaisDivulgados && v.contagemCarregada && !v.emProcesso && v.faltam > 0).length,
       semCidade: cs.filter(c => !['admitido', 'reprovado'].includes(c.etapa) && !c.cidadeId).length,
       candidatos: cs.filter(c => !['admitido', 'reprovado'].includes(c.etapa)).length,
       emDocumentos: cs.filter(c => c.etapa === 'documentos').length,
@@ -1803,15 +2014,15 @@ const Store = (() => {
   return { UFS, CODIGO_UF, UF_CODIGO, UF_CENTRO, PERFIS, PERMISSOES, MOVEL, ehMovel, init, salvar, uid, agora, normalizar, idCidade, distanciaKm, conjuntoUF, ufsProjeto, ufDoProjeto,
     cidades, cidade, buscarCidades, resolverCidade, candidatasCidade, cidadeAproximada, salvarCidade, excluirCidade, usoCidade,
     definirMunicipiosIBGE, temIBGE, totalIBGE,
-    login, logout, usuarioAtual, pode, podeRh, rhVeTudo, equipeRh, usuarioPorLogin, usuarios, salvarUsuario, excluirUsuario, alterarSenha,
+    login, logout, usuarioAtual, pode, podeRh, rhVeTudo, podeVerProjeto, equipeRh, usuarioPorLogin, usuarios, salvarUsuario, excluirUsuario, alterarSenha,
     projetos, projeto, projetosVisiveis, rotuloProjeto, salvarProjeto, excluirProjeto,
     registros, registrosFiltrados, adicionarRegistro, adicionarRegistros, atualizarRegistro, excluirRegistro, excluirRegistros,
     PALETA_DISTRITOS, gerarTons, corTexto, hexParaHsl, hslParaHex, distritos, distrito, micro, salvarDistrito, excluirDistrito, salvarMicro, excluirMicro,
     importarEstrutura, conflitosCidades, distritoDaCidade, distritoMaisProximo, poloDoDistrito, corDaCidade, corSugeridaDistrito, corSugeridaMicro, cidadesDoDistrito, resumoDistrito, registrosDescartados, cidadeDoSilo, microDoSilo, silosNaRegiao,
     infoCidade, salvarInfoCidade, agenciasSine, agenciasSineImportadas, coberturaSine, portalSine, BASES_SINE, carregarBaseSine, carregarBasesSineEmUso, fonteBaseSine, importarAgenciasSine, removerAgenciasSine, sineDaCidade, sineMaisProximo, config, salvarConfig, adicionarAgenciasOnline, buscaSineRecente, marcarBuscaEstado, buscaEstadoRecente, ufsSemBaseSine,
     mapasPdr, mapaPdr, adicionarMapaPdr, excluirMapaPdr, todosSilosPdr, parseKML, camposDoPonto, corSugeridaMapaPdr, cidadeMaisProxima, estruturaDoKML, aplicarEstruturaKML,
-    STATUS_VAGA, CANAIS, vagas, vaga, vagasVisiveis, definirContagemVagas, contagemDoAndamento, distritosDaVaga, salvarVaga, mudarStatusVaga, marcarDivulgacao, excluirVaga, textoAnuncio,
-    PRIORIDADES, JUSTIFICATIVAS, responsaveisDe, podeAprovarVaga, vagaAprovada, aprovarVaga, recusarVaga, taxaPreenchimento, tempoMedioContratacao, indicadoresVagas,
+    STATUS_VAGA, CANAIS, vagas, vaga, vagasVisiveis, vagaNoPedido, vagaNoFiltro, vagasDoFiltro, partesDaVaga, saldoVaga, saldoVagas, textoSaldo, definirContagemVagas, contagemDoAndamento, distritosDaVaga, salvarVaga, mudarStatusVaga, marcarDivulgacao, excluirVaga, textoAnuncio, anuncioPorDistrito,
+    PRIORIDADES, JUSTIFICATIVAS, responsaveisDe, podeAprovarVaga, vagaAprovada, aprovarVaga, recusarVaga, aprovarAumento, recusarAumento, temAumentoPendente, aprovadaEm,taxaPreenchimento, tempoMedioContratacao, indicadoresVagas,
     TAXAS_PADRAO, SELOS_PREVISAO, candidatoPronto, taxasAproveitamento, esperadoDoFunil, previsaoVaga, tempoContratacao, mediana,
     DOCUMENTOS_NOMES, cargos, cargoPorNome, documentosDoCargo, salvarCargo, excluirCargo,
     ETAPAS, ORDEM_ETAPAS, DOCUMENTOS, candidatos, candidato, candidatosVisiveis, salvarCandidato, moverCandidato, marcarDocumento, excluirCandidato, resumoRecrutamento,
