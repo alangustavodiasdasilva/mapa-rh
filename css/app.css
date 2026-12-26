@@ -1003,7 +1003,7 @@ a { text-underline-offset: 2px; }
 .sidebar #nuvem-status.erro::before { background: #f87171; box-shadow: 0 0 0 3px rgba(248, 113, 113, .25); }
 
 /* ---------- topo ---------- */
-.topo { min-height: 52px; padding: 6px 20px; gap: 12px; background: rgba(255, 255, 255, .92); -webkit-backdrop-filter: saturate(1.4) blur(8px); backdrop-filter: saturate(1.4) blur(8px); border-bottom: 1px solid var(--borda); }
+.topo { min-height: 52px; padding: 6px 20px; gap: 12px; background: rgba(255, 255, 255, .97); border-bottom: 1px solid var(--borda); }
 .topo h1 { font-size: 17px; font-weight: 700; letter-spacing: -.015em; }
 .filtros { gap: 2px; padding: 3px 6px; background: var(--superficie-2); border: 1px solid var(--borda); border-radius: var(--raio-pill); }
 .filtro-label { font-size: 11px; color: var(--muted); }
@@ -1144,7 +1144,7 @@ select { cursor: pointer; }
 .login .btn-primario { min-height: 40px; font-size: 14px; }
 
 /* ---------- janelas (modais) ---------- */
-.modal-overlay { background: rgba(11, 22, 48, .5); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); animation: surge-fundo .16s ease-out; }
+.modal-overlay { background: rgba(11, 22, 48, .55); animation: surge-fundo .16s ease-out; }
 .modal { border-radius: var(--raio-g); box-shadow: var(--sombra-3); overflow: hidden; animation: surge-modal .18s cubic-bezier(.2, .8, .3, 1); }
 .modal-cabecalho { padding: 14px 20px; gap: 12px; }
 .modal-cabecalho h2, .modal-cabecalho h3 { margin: 0; font-size: var(--f-m); }

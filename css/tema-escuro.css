@@ -268,7 +268,7 @@ html[data-tema="escuro"] {
   html[data-tema="escuro"] .sidebar .muted { color: #afbd8f; }
   html[data-tema="escuro"] .sidebar #nuvem-status.erro { background: rgba(111, 37, 37, 0.14); border-color: rgba(141, 47, 47, 0.4); }
   html[data-tema="escuro"] .sidebar #nuvem-status.erro::before { background: #6f2525; }
-  html[data-tema="escuro"] .topo { background: rgba(31, 32, 33, 0.92); }
+  html[data-tema="escuro"] .topo { background: rgba(31, 32, 33, 0.97); }
   html[data-tema="escuro"] .fluxo-passo:hover { border-color: #69842c; }
   html[data-tema="escuro"] .fluxo-num, html[data-tema="escuro"] .passo-num { background: linear-gradient(135deg, #5f7a1f, var(--primaria-escura)); }
   html[data-tema="escuro"] .dr-barra, html[data-tema="escuro"] .barra, html[data-tema="escuro"] .doc-barra { background: #2b2c2e; }
@@ -699,10 +699,12 @@ html[data-tema="escuro"] .mapa-wrap:fullscreen { background: var(--bg); }
 html[data-tema="escuro"] { --fonte: "Geist", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --raio-m: 12px; --raio: 20px; --raio-g: 24px;
   --vidro: rgba(22, 24, 22, .66); --vidro-borda: rgba(255, 255, 255, .09); }
-html[data-tema="escuro"] body { background:
+/* o brilho do fundo fica numa camada parada (position:fixed) desenhada uma vez só;
+   com background-attachment:fixed o navegador redesenhava a tela inteira a cada rolagem e tudo ficava travado */
+html[data-tema="escuro"] body { background: #0d0f0e; }
+html[data-tema="escuro"] body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; background:
     radial-gradient(1100px 640px at 88% -8%, rgba(150, 200, 60, .17), transparent 62%),
-    radial-gradient(900px 620px at -6% 108%, rgba(40, 130, 90, .18), transparent 60%),
-    #0d0f0e; background-attachment: fixed; }
+    radial-gradient(900px 620px at -6% 108%, rgba(40, 130, 90, .18), transparent 60%); }
 
 /* cartões */
 html[data-tema="escuro"] .card { background: linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, .028)); border: 1px solid var(--vidro-borda); border-radius: var(--raio);
@@ -890,4 +892,14 @@ html[data-tema="escuro"] #mapa[data-fundo="ruas"] .leaflet-tile-pane { filter: b
 html[data-tema="escuro"] body.na-pagina-mapa { --vidro: rgba(20, 22, 20, .9); }
 html[data-tema="escuro"] body.na-pagina-mapa *, html[data-tema="escuro"] body.na-pagina-mapa *::before, html[data-tema="escuro"] body.na-pagina-mapa *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 html[data-tema="escuro"] body.na-pagina-mapa .topo::before { background: linear-gradient(180deg, rgba(8, 10, 9, .82), rgba(8, 10, 9, .45) 70%, transparent); }
+
+
+/* desempenho geral: o vidro desfocado (backdrop-filter) do menu, do topo e das janelas era recalculado a cada rolagem
+   e a cada clique, em todas as telas. Trocado por fundo escuro quase opaco — a aparência praticamente não muda. */
+html[data-tema="escuro"] { --vidro: rgba(20, 22, 20, .92); }
+html[data-tema="escuro"] *, html[data-tema="escuro"] *::before, html[data-tema="escuro"] *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+@media (min-width: 901px) {
+  html[data-tema="escuro"] .topo::before { background: rgba(11, 13, 12, .9); }
+}
+html[data-tema="escuro"] .modal-overlay { background: rgba(0, 0, 0, .62); }
 }
